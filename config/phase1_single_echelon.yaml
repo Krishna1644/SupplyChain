@@ -1,0 +1,22 @@
+name: "Phase 1 Single-Echelon MVP"
+description: "Single warehouse (retailer) with infinite-capacity raw supplier."
+
+nodes:
+  - id: 0
+  - id: 1
+    I0: 60
+    h: 0.50
+  - id: 2
+
+edges:
+  - from: 1
+    to: 0
+    p: 20.0
+    b: 10.0
+    demand_dist: poisson
+    dist_param: { mu: 20 }
+  - from: 2
+    to: 1
+    L: 3
+    p: 10.0
+    g: 0.0
