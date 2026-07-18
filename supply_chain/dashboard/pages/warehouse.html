@@ -1,0 +1,150 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Warehouse - Eggs Network</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Eggs Network - Warehouse</h1>
+      <p>Central Warehouse - fulfill transfers and order supplier</p>
+    </div>
+    <nav>
+      <a href="/">Master</a>
+      <a href="/store">Store</a>
+      <a class="active" href="/warehouse">Warehouse</a>
+      <a href="/suppliers">Suppliers</a>
+      <a href="/planner">Planner</a>
+    </nav>
+  </header>
+  <main>
+    <div id="flash" class="flash"></div>
+    <section class="card">
+      <h2>Inventory</h2>
+      <div class="grid">
+        <div class="metric ok" id="metric-onhand"><div class="value" id="on-hand">-</div><div class="label">On hand (dozen)</div></div>
+        <div class="metric"><div class="value" id="inbound">-</div><div class="label">Inbound from supplier</div></div>
+        <div class="metric"><div class="value" id="day">-</div><div class="label">Network day</div></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="btn-advance">Advance day</button>
+        <button type="button" class="secondary" id="btn-refresh">Refresh</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Pending store transfers</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Qty</th><th>ETA</th><th>Action</th></tr></thead>
+        <tbody id="pending-body"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Order from supplier</h2>
+      <div class="actions">
+        <div><label>Qty (dozen)</label><input id="po-qty" type="number" min="1" value="50"></div>
+        <button type="button" id="btn-po">Place PO</button>
+      </div>
+      <p class="empty" id="cap-line" style="margin-top:0.75rem"></p>
+    </section>
+    <section class="card">
+      <h2>Inbound / open orders</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Qty</th><th>ETA</th><th>Action</th></tr></thead>
+        <tbody id="open-body"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Recent events</h2>
+      <ul class="events" id="events"></ul>
+    </section>
+  </main>
+  <script src="/static/network.js?v=2"></script>
+  <script>
+    (function () {
+      var flash = document.getElementById("flash");
+      if (!window.NetworkUI) {
+        flash.className = "flash show error";
+        flash.textContent = "network.js failed to load. Hard-refresh (Ctrl+F5).";
+        return;
+      }
+      var api = NetworkUI.api;
+      var showFlash = NetworkUI.showFlash;
+      var orderRows = NetworkUI.orderRows;
+      var eventList = NetworkUI.eventList;
+
+      window.fulfillOrder = function (orderId) {
+        api("/api/warehouse/fulfill-transfer", {
+          method: "POST",
+          body: JSON.stringify({ order_id: orderId }),
+        })
+          .then(function () { showFlash(flash, "Fulfilled " + orderId, true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      };
+      window.receiveOrder = function (orderId) {
+        api("/api/warehouse/receive", {
+          method: "POST",
+          body: JSON.stringify({ order_id: orderId }),
+        })
+          .then(function () { showFlash(flash, "Received " + orderId, true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      };
+
+      async function refresh() {
+        var data = await api("/api/network");
+        var wh = data.locations.warehouse;
+        document.getElementById("on-hand").textContent = wh.on_hand;
+        document.getElementById("inbound").textContent = data.inbound_warehouse;
+        document.getElementById("day").textContent = data.day;
+        document.getElementById("cap-line").textContent =
+          "Supplier order limit: unlimited | lead time " + data.supplier.lead_time_days + " days";
+        var metric = document.getElementById("metric-onhand");
+        var thr = data.low_stock_threshold.warehouse;
+        metric.className = "metric " + (wh.on_hand <= thr ? "alert" : "ok");
+
+        var pending = data.orders.filter(function (o) {
+          return o.type === "TRANSFER" && o.status === "pending";
+        });
+        document.getElementById("pending-body").innerHTML = orderRows(pending, {
+          actionsHtml: function (o) {
+            return '<button type="button" onclick="fulfillOrder(\'' + o.id + '\')">Fulfill</button>';
+          },
+        });
+
+        document.getElementById("open-body").innerHTML = orderRows(data.open_orders, {
+          actionsHtml: function (o) {
+            if (o.status === "in_transit" && Number(o.eta_days) <= 0) {
+              return '<button type="button" class="secondary" onclick="receiveOrder(\'' + o.id + '\')">Receive</button>';
+            }
+            if (o.type === "TRANSFER" && o.status === "pending") {
+              return '<button type="button" onclick="fulfillOrder(\'' + o.id + '\')">Fulfill</button>';
+            }
+            return "";
+          },
+        });
+        document.getElementById("events").innerHTML = eventList(data.events);
+      }
+
+      document.getElementById("btn-po").addEventListener("click", function () {
+        var qty = Number(document.getElementById("po-qty").value);
+        api("/api/warehouse/order-supplier", { method: "POST", body: JSON.stringify({ qty: qty }) })
+          .then(function () { showFlash(flash, "PO placed for " + qty + " dozen", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-advance").addEventListener("click", function () {
+        api("/api/network/advance-day", { method: "POST", body: "{}" })
+          .then(function () { showFlash(flash, "Advanced one day", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-refresh").addEventListener("click", function () {
+        refresh().catch(function (e) { showFlash(flash, e.message, false); });
+      });
+
+      refresh().catch(function (e) { showFlash(flash, e.message, false); });
+      setInterval(function () { refresh().catch(function () {}); }, 5000);
+    })();
+  </script>
+</body>
+</html>

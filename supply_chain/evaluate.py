@@ -40,10 +40,18 @@ def _load_vec_normalize(stats_path: Path):
 def _normalize_obs(obs: np.ndarray, vec_normalize) -> np.ndarray:
     if vec_normalize is None:
         return obs
+    obs = np.asarray(obs, dtype=np.float32)
+    # Match VecNormalize during training (includes clip_obs=10.0).
+    if hasattr(vec_normalize, "normalize_obs"):
+        return vec_normalize.normalize_obs(obs)
     mean = vec_normalize.obs_rms.mean
     var = vec_normalize.obs_rms.var
     eps = vec_normalize.epsilon
-    return (obs - mean) / np.sqrt(var + eps)
+    normalized = (obs - mean) / np.sqrt(var + eps)
+    clip = getattr(vec_normalize, "clip_obs", 0.0)
+    if clip and clip > 0:
+        normalized = np.clip(normalized, -clip, clip)
+    return normalized
 
 
 def _unwrap(env):
@@ -119,7 +127,8 @@ def evaluate_ppo(
     def ppo_fn(env, obs, period):
         obs_norm = _normalize_obs(np.asarray(obs, dtype=np.float64), vec_normalize)
         action, _ = model.predict(obs_norm, deterministic=True)
-        return action
+        # Gaussian policy mean is unbounded; env wrapper clips but saturated [0,1] = max order.
+        return np.clip(np.asarray(action, dtype=np.float64), 0.0, 1.0)
 
     return _run_monte_carlo(ppo_fn, n_episodes, seed, phase, use_base_env=False)
 
@@ -156,6 +165,7 @@ def _run_monte_carlo(
     profits: list[float] = []
     fill_rates: list[float] = []
     orders_all: list[float] = []
+    n_orders_all: list[int] = []
     sample_trajectory: dict | None = None
 
     for i, ep_seed in enumerate(eval_seeds):
@@ -166,6 +176,8 @@ def _run_monte_carlo(
         profits.append(kpis["total_profit"])
         fill_rates.append(kpis["fill_rate"])
         orders_all.extend(traj["orders"])
+        n_orders = int(kpis.get("n_orders", int(np.sum(np.asarray(traj["orders"]) > 0.0))))
+        n_orders_all.append(n_orders)
         if i == 0:
             sample_trajectory = traj
 
@@ -174,7 +186,9 @@ def _run_monte_carlo(
         "costs": np.array(costs),
         "profits": np.array(profits),
         "fill_rates": np.array(fill_rates),
+        "n_orders": np.array(n_orders_all, dtype=np.int32),
         "mean_order": float(np.mean(orders_all)) if orders_all else 0.0,
+        "mean_n_orders": float(np.mean(n_orders_all)) if n_orders_all else 0.0,
         "sample_trajectory": sample_trajectory,
     }
 
@@ -193,6 +207,9 @@ def run_full_evaluation(
     rl = evaluate_ppo(phase=phase, n_episodes=n_episodes, seed=seed)
     rl["label"] = "ppo"
 
+    baseline = evaluate_baseline(phase=phase, n_episodes=n_episodes, seed=seed)
+    baseline["label"] = "baseline"
+
     if phase == "g0":
         gate = evaluate_g0_mechanics_gate(
             rl["fill_rates"],
@@ -200,12 +217,13 @@ def run_full_evaluation(
             np.array([rl["mean_order"]] * len(rl["profits"])),
             min_episodes=n_episodes,
         )
-        baseline = None
     else:
-        baseline = evaluate_baseline(phase=phase, n_episodes=n_episodes, seed=seed)
-        baseline["label"] = "baseline"
         gate = evaluate_g1_profit_gate(
-            rl["costs"], baseline["costs"], rl["fill_rates"], baseline["fill_rates"]
+            rl["costs"],
+            baseline["costs"],
+            rl["fill_rates"],
+            baseline["fill_rates"],
+            min_improvement=g1_config.MIN_COST_IMPROVEMENT,
         )
 
     results: dict[str, Any] = {
@@ -239,18 +257,24 @@ def run_full_evaluation(
             "lower": -gate.baseline_cost_ci.upper,
             "upper": -gate.baseline_cost_ci.lower,
         }
+        results["gate"]["rl_mean_n_orders"] = float(rl["mean_n_orders"])
+        results["gate"]["baseline_mean_n_orders"] = float(baseline["mean_n_orders"])
 
     if phase == "g0":
         results["gate"]["rl_profit"] = {
             "mean": float(np.mean(rl["profits"])),
             "note": "Informational only — G0 gate is mechanics pass, not profit beat.",
         }
+        results["gate"]["baseline_profit"] = {
+            "mean": float(np.mean(baseline["profits"])),
+        }
+        results["gate"]["rl_mean_n_orders"] = float(rl["mean_n_orders"])
+        results["gate"]["baseline_mean_n_orders"] = float(baseline["mean_n_orders"])
 
     out = results_dir / "evaluation_results.json"
     out.write_text(json.dumps(results, indent=2), encoding="utf-8")
 
-    full = {**results, "rl": rl}
-    if baseline is not None:
-        full["baseline"] = baseline
-        generate_evaluation_plots(full, output_dir=results_dir)
+    full = {**results, "rl": rl, "baseline": baseline}
+    plot_paths = generate_evaluation_plots(full, output_dir=results_dir, phase=phase)
+    full["plot_paths"] = [str(p) for p in plot_paths]
     return full

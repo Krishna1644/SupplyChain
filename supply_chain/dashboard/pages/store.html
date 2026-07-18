@@ -1,0 +1,126 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Store - Eggs Network</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Eggs Network - Store</h1>
+      <p>Main Store - sell and request replenishment</p>
+    </div>
+    <nav>
+      <a href="/">Master</a>
+      <a class="active" href="/store">Store</a>
+      <a href="/warehouse">Warehouse</a>
+      <a href="/suppliers">Suppliers</a>
+      <a href="/planner">Planner</a>
+    </nav>
+  </header>
+  <main>
+    <div id="flash" class="flash"></div>
+    <section class="card">
+      <h2>Inventory</h2>
+      <div class="grid">
+        <div class="metric ok" id="metric-onhand"><div class="value" id="on-hand">-</div><div class="label">On hand (dozen)</div></div>
+        <div class="metric"><div class="value" id="inbound">-</div><div class="label">Inbound transfer</div></div>
+        <div class="metric"><div class="value" id="day">-</div><div class="label">Network day</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Today's demand</h2>
+      <p class="empty" style="margin-bottom:0.75rem">Auto-generated each Advance day (Poisson). Manual sell still works below.</p>
+      <div class="grid">
+        <div class="metric"><div class="value" id="d-demand">-</div><div class="label">Demand</div></div>
+        <div class="metric ok"><div class="value" id="d-sold">-</div><div class="label">Sold</div></div>
+        <div class="metric" id="metric-unmet"><div class="value" id="d-unmet">-</div><div class="label">Unmet</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Record sale (manual)</h2>
+      <div class="actions">
+        <div><label>Qty (dozen)</label><input id="sell-qty" type="number" min="1" value="5"></div>
+        <button type="button" id="btn-sell">Sell</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Request transfer from warehouse</h2>
+      <div class="actions">
+        <div><label>Qty (dozen)</label><input id="xfer-qty" type="number" min="1" value="20"></div>
+        <button type="button" id="btn-xfer">Request transfer</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>My transfer orders</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Qty</th><th>ETA</th><th></th></tr></thead>
+        <tbody id="orders-body"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Recent events</h2>
+      <ul class="events" id="events"></ul>
+    </section>
+  </main>
+  <script src="/static/network.js?v=2"></script>
+  <script>
+    (function () {
+      var flash = document.getElementById("flash");
+      if (!window.NetworkUI) {
+        flash.className = "flash show error";
+        flash.textContent = "network.js failed to load. Hard-refresh (Ctrl+F5).";
+        return;
+      }
+      var api = NetworkUI.api;
+      var showFlash = NetworkUI.showFlash;
+      var orderRows = NetworkUI.orderRows;
+      var eventList = NetworkUI.eventList;
+
+      async function refresh() {
+        var data = await api("/api/network");
+        var store = data.locations.store;
+        var dem = data.demand || {};
+        document.getElementById("on-hand").textContent = store.on_hand;
+        document.getElementById("inbound").textContent = data.inbound_store;
+        document.getElementById("day").textContent = data.day;
+        document.getElementById("d-demand").textContent = dem.last_demand != null ? dem.last_demand : "-";
+        document.getElementById("d-sold").textContent = dem.last_sold != null ? dem.last_sold : "-";
+        document.getElementById("d-unmet").textContent = dem.last_unmet != null ? dem.last_unmet : "-";
+        document.getElementById("metric-unmet").className =
+          "metric " + (Number(dem.last_unmet) > 0 ? "alert" : "");
+        var metric = document.getElementById("metric-onhand");
+        var thr = data.low_stock_threshold.store;
+        metric.className = "metric " + (store.on_hand <= thr ? "alert" : "ok");
+        var mine = data.orders.filter(function (o) { return o.type === "TRANSFER"; });
+        document.getElementById("orders-body").innerHTML = orderRows(mine);
+        document.getElementById("events").innerHTML = eventList(data.events);
+      }
+
+      document.getElementById("btn-sell").addEventListener("click", function () {
+        var qty = Number(document.getElementById("sell-qty").value);
+        api("/api/store/sell", { method: "POST", body: JSON.stringify({ qty: qty }) })
+          .then(function () { showFlash(flash, "Sold " + qty + " dozen", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-xfer").addEventListener("click", function () {
+        var qty = Number(document.getElementById("xfer-qty").value);
+        api("/api/store/request-transfer", { method: "POST", body: JSON.stringify({ qty: qty }) })
+          .then(function (data) {
+            var last = (data.open_orders || []).find(function (o) {
+              return o.type === "TRANSFER" && o.status === "pending";
+            });
+            showFlash(flash, last ? "Requested " + last.id : "Transfer requested", true);
+            return refresh();
+          })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+
+      refresh().catch(function (e) { showFlash(flash, e.message, false); });
+      setInterval(function () { refresh().catch(function () {}); }, 5000);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master - Eggs Network</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Eggs Network - Master</h1>
+      <p>HQ overview - one product - shared live state</p>
+    </div>
+    <nav>
+      <a class="active" href="/">Master</a>
+      <a href="/store">Store</a>
+      <a href="/warehouse">Warehouse</a>
+      <a href="/suppliers">Suppliers</a>
+      <a href="/planner">Planner</a>
+    </nav>
+  </header>
+  <main>
+    <div id="flash" class="flash"></div>
+    <section class="card">
+      <h2>Network</h2>
+      <p id="day-line" class="empty" style="margin-bottom:1rem"></p>
+      <div class="flow" id="flow"></div>
+      <div class="actions">
+        <button type="button" id="btn-advance">Advance day</button>
+        <button type="button" class="secondary" id="btn-refresh">Refresh</button>
+        <button type="button" class="secondary" id="btn-reset">Reset demo</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Auto-replenish agent</h2>
+      <p class="empty" id="agent-hint" style="margin-bottom:0.75rem"></p>
+      <div class="grid">
+        <div class="metric" id="metric-agent"><div class="value" id="agent-status">-</div><div class="label">Status</div></div>
+        <div class="metric"><div class="value" id="agent-store-tgt" style="font-size:1.1rem">-</div><div class="label">Store (s, S)</div></div>
+        <div class="metric"><div class="value" id="agent-wh-tgt" style="font-size:1.1rem">-</div><div class="label">Warehouse (s, S)</div></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="btn-agent-on">Enable</button>
+        <button type="button" class="secondary" id="btn-agent-off">Disable</button>
+        <button type="button" class="secondary" id="btn-agent-run">Run agent now</button>
+      </div>
+      <h3>Last agent actions</h3>
+      <ul class="events" id="agent-actions"></ul>
+    </section>
+    <section class="card">
+      <h2>Customer demand (store)</h2>
+      <p class="empty" id="demand-hint" style="margin-bottom:0.75rem"></p>
+      <div class="grid">
+        <div class="metric"><div class="value" id="d-mean">-</div><div class="label">Mean / day</div></div>
+        <div class="metric"><div class="value" id="d-demand">-</div><div class="label">Last demand</div></div>
+        <div class="metric ok"><div class="value" id="d-sold">-</div><div class="label">Last sold</div></div>
+        <div class="metric" id="metric-unmet"><div class="value" id="d-unmet">-</div><div class="label">Last unmet</div></div>
+      </div>
+      <h3>Recent demand</h3>
+      <table>
+        <thead><tr><th>Day</th><th>Demand</th><th>Sold</th><th>Unmet</th><th>On hand after</th></tr></thead>
+        <tbody id="demand-body"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Alerts</h2>
+      <ul class="alerts" id="alerts"></ul>
+    </section>
+    <section class="card">
+      <h2>Open orders</h2>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Type</th><th>Status</th><th>Qty</th><th>ETA</th><th></th></tr>
+        </thead>
+        <tbody id="orders-body"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Recent events</h2>
+      <ul class="events" id="events"></ul>
+    </section>
+  </main>
+  <script src="/static/network.js?v=2"></script>
+  <script>
+    (function () {
+      var flash = document.getElementById("flash");
+      if (!window.NetworkUI) {
+        showErr("network.js failed to load. Hard-refresh the page (Ctrl+F5).");
+        return;
+      }
+      var api = NetworkUI.api;
+      var showFlash = NetworkUI.showFlash;
+      var eventList = NetworkUI.eventList;
+      var orderRows = NetworkUI.orderRows;
+
+      function showErr(msg) {
+        if (window.NetworkUI) NetworkUI.showFlash(flash, msg, false);
+        else { flash.className = "flash show error"; flash.textContent = msg; }
+      }
+
+      async function refresh() {
+        var data = await api("/api/network");
+        document.getElementById("day-line").textContent =
+          "Day " + data.day + " | Product: " + data.product.name + " (" + data.product.unit + ")";
+        var store = data.locations.store;
+        var wh = data.locations.warehouse;
+        var sup = data.supplier;
+        var dem = data.demand || {};
+        document.getElementById("flow").innerHTML =
+          '<div class="node"><strong>' + sup.name + "</strong><br>LT " +
+          sup.lead_time_days + "d | cap " +
+          (sup.capacity_per_day == null ? "unlimited" : (sup.capacity_per_day + "/day")) +
+          "</div>" +
+          '<span class="arrow">-- PO --&gt;</span>' +
+          '<div class="node"><strong>' + wh.name + "</strong><br>" + wh.on_hand +
+          " on hand<br>inbound " + data.inbound_warehouse + "</div>" +
+          '<span class="arrow">-- transfer --&gt;</span>' +
+          '<div class="node"><strong>' + store.name + "</strong><br>" + store.on_hand +
+          " on hand<br>inbound " + data.inbound_store + "</div>" +
+          '<span class="arrow">-- demand --&gt;</span>';
+        document.getElementById("demand-hint").textContent =
+          "Each Advance day draws Poisson(mean) customer demand at the store. Unmet = lost sales.";
+        document.getElementById("d-mean").textContent = dem.mean != null ? dem.mean : "-";
+        document.getElementById("d-demand").textContent = dem.last_demand != null ? dem.last_demand : "-";
+        document.getElementById("d-sold").textContent = dem.last_sold != null ? dem.last_sold : "-";
+        document.getElementById("d-unmet").textContent = dem.last_unmet != null ? dem.last_unmet : "-";
+        document.getElementById("metric-unmet").className =
+          "metric " + (Number(dem.last_unmet) > 0 ? "alert" : "");
+        var hist = dem.history || [];
+        document.getElementById("demand-body").innerHTML = hist.length
+          ? hist.slice(0, 14).map(function (h) {
+              return "<tr><td>" + h.day + "</td><td>" + h.demand + "</td><td>" +
+                h.sold + "</td><td>" + h.unmet + "</td><td>" + h.on_hand_after + "</td></tr>";
+            }).join("")
+          : '<tr><td colspan="5" class="empty">Advance a day to generate demand</td></tr>';
+        var ag = data.agent || {};
+        var on = !!ag.enabled;
+        document.getElementById("agent-hint").textContent =
+          "Default baseline: tuned (s,S). After each Advance day the policy transfers/POs automatically (no supplier order cap).";
+        document.getElementById("agent-status").textContent =
+          (on ? "ON" : "OFF") + " / " + (ag.mode || "ss");
+        document.getElementById("metric-agent").className = "metric " + (on ? "ok" : "alert");
+        document.getElementById("agent-store-tgt").textContent =
+          ag.store_s != null ? ("s=" + ag.store_s + " S=" + ag.store_S) : "-";
+        document.getElementById("agent-wh-tgt").textContent =
+          ag.warehouse_s != null ? ("s=" + ag.warehouse_s + " S=" + ag.warehouse_S) : "-";
+        var acts = ag.last_actions || [];
+        document.getElementById("agent-actions").innerHTML = acts.length
+          ? acts.map(function (a) { return "<li>" + a + "</li>"; }).join("")
+          : '<li class="empty">No agent actions yet</li>';
+        var alerts = data.alerts || [];
+        document.getElementById("alerts").innerHTML = alerts.length
+          ? alerts.map(function (a) { return "<li>" + a.message + "</li>"; }).join("")
+          : '<li class="empty" style="color:var(--muted);list-style:none">No low-stock alerts</li>';
+        document.getElementById("orders-body").innerHTML = orderRows(data.open_orders);
+        document.getElementById("events").innerHTML = eventList(data.events);
+      }
+
+      document.getElementById("btn-refresh").addEventListener("click", function () {
+        refresh().catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-advance").addEventListener("click", function () {
+        api("/api/network/advance-day", { method: "POST", body: "{}" })
+          .then(function () { showFlash(flash, "Advanced one day", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-reset").addEventListener("click", function () {
+        if (!window.confirm("Reset network to seed state?")) return;
+        api("/api/network/reset", { method: "POST", body: "{}" })
+          .then(function () { showFlash(flash, "Demo reset", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-agent-on").addEventListener("click", function () {
+        api("/api/network/agent/enabled", { method: "POST", body: JSON.stringify({ enabled: true }) })
+          .then(function () { showFlash(flash, "Agent enabled", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-agent-off").addEventListener("click", function () {
+        api("/api/network/agent/enabled", { method: "POST", body: JSON.stringify({ enabled: false }) })
+          .then(function () { showFlash(flash, "Agent disabled", true); return refresh(); })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+      document.getElementById("btn-agent-run").addEventListener("click", function () {
+        api("/api/network/agent/run", { method: "POST", body: "{}" })
+          .then(function (data) {
+            var n = (data.agent && data.agent.last_actions) ? data.agent.last_actions.length : 0;
+            showFlash(flash, "Agent ran (" + n + " action(s))", true);
+            return refresh();
+          })
+          .catch(function (e) { showFlash(flash, e.message, false); });
+      });
+
+      refresh().catch(function (e) { showFlash(flash, e.message, false); });
+      setInterval(function () { refresh().catch(function () {}); }, 5000);
+    })();
+  </script>
+</body>
+</html>

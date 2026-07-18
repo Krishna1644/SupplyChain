@@ -1,0 +1,41 @@
+{
+  "policy": "tuned_ss",
+  "phase": "network_eggs",
+  "checkpoint": "2026-07-17-network-ss-baseline",
+  "params": {
+    "store_s": 15,
+    "store_S": 25,
+    "warehouse_s": 40,
+    "warehouse_S": 80
+  },
+  "economics": {
+    "unit_price": 20.0,
+    "unit_procurement": 10.0,
+    "holding_per_dozen_day": 0.5,
+    "stockout_penalty": 10.0,
+    "transfer_delivery_fixed": 5.0,
+    "transfer_delivery_per_dozen": 0.25,
+    "po_delivery_fixed": 15.0,
+    "po_delivery_per_dozen": 0.5,
+    "supplier_order_limit": null
+  },
+  "bench": {
+    "n_episodes": 100,
+    "n_days": 90,
+    "seed": 42,
+    "rules_profit_mean": 6293.1,
+    "ss_profit_mean": 8437.0,
+    "ss_fill_rate_mean": 0.997,
+    "rules_fill_rate_mean": 1.0,
+    "note": "Tuned (s,S) beat hand-tuned rules agent on profit with delivery costs; no supplier order cap."
+  },
+  "future_goals": [
+    "Use tuned (s,S) as live dashboard default (done at this checkpoint).",
+    "Optional: human approve/override on Master before large POs.",
+    "Cost-aware batching refinements (fewer shipments if fixed delivery dominates).",
+    "Multi-SKU / multi-store network with shared warehouse capacity.",
+    "Demand forecast layer (replace stationary Poisson with learned/historical demand).",
+    "RL or learned policy only if it beats this (s,S) baseline on profit with non-overlapping CIs.",
+    "Auth / roles for real multi-user ops (store vs warehouse vs HQ)."
+  ]
+}

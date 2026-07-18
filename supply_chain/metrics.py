@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from supply_chain.config import MIN_FILL_RATE, N_EVAL_EPISODES
+from supply_chain import g1_config
 
 
 @dataclass
@@ -106,9 +107,11 @@ def evaluate_g1_profit_gate(
     baseline_costs: np.ndarray,
     rl_fill_rates: np.ndarray,
     baseline_fill_rates: np.ndarray,
-    min_improvement: float = 0.05,
+    min_improvement: float | None = None,
 ) -> GateResult:
     """G1 pass: beat tuned (s,S) on profit with non-overlapping 95% CIs + fill rate."""
+    if min_improvement is None:
+        min_improvement = g1_config.MIN_COST_IMPROVEMENT
     rl_profits = -rl_costs
     baseline_profits = -baseline_costs
 

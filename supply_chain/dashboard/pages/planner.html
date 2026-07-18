@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planner — RL Supply Chain</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>RL Planner</h1>
+      <p>Single-echelon replenishment decision support (human-in-the-loop)</p>
+    </div>
+    <nav>
+      <a href="/">Master</a>
+      <a href="/store">Store</a>
+      <a href="/warehouse">Warehouse</a>
+      <a href="/suppliers">Suppliers</a>
+      <a class="active" href="/planner">Planner</a>
+    </nav>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Order Recommendation</h2>
+      <div class="grid">
+        <div><label>On-hand inventory (units)</label><input id="on_hand" type="number" value="60" step="1"></div>
+        <div><label>Backlog (units)</label><input id="backlog" type="number" value="0" step="1"></div>
+        <div><label>Pipeline day 1 (arriving today)</label><input id="p0" type="number" value="0" step="1"></div>
+        <div><label>Pipeline day 2</label><input id="p1" type="number" value="0" step="1"></div>
+        <div><label>Pipeline day 3</label><input id="p2" type="number" value="0" step="1"></div>
+        <div><label>Review period (day)</label><input id="period" type="number" value="0" step="1"></div>
+      </div>
+      <button onclick="getRecommendation()">Get Recommendation</button>
+      <div class="result" id="results" style="display:none">
+        <div class="metric ppo"><div class="value" id="ppo_order">—</div><div class="label">PPO Recommended Order</div></div>
+        <div class="metric ss"><div class="value" id="ss_order">—</div><div class="label">(s, S) Baseline Order</div></div>
+      </div>
+      <p id="inv_pos" style="margin-top:0.75rem;color:var(--muted);font-size:0.85rem"></p>
+    </section>
+
+    <section class="card" id="gate-card" style="display:none">
+      <h2>Evaluation Gate</h2>
+      <p id="gate-message"></p>
+    </section>
+
+    <section class="card" id="plots-card" style="display:none">
+      <h2>Evaluation Plots</h2>
+      <div class="plots">
+        <img id="plot-cost" alt="Cost boxplot">
+        <img id="plot-scatter" alt="Service level scatter">
+        <img id="plot-inv" alt="Inventory tracking" style="grid-column: 1 / -1">
+      </div>
+    </section>
+  </main>
+  <script>
+    async function getRecommendation() {
+      const params = new URLSearchParams({
+        on_hand: document.getElementById("on_hand").value,
+        backlog: document.getElementById("backlog").value,
+        pipeline: [document.getElementById("p0").value, document.getElementById("p1").value, document.getElementById("p2").value].join(","),
+        period: document.getElementById("period").value,
+      });
+      const res = await fetch("/api/recommend?" + params);
+      const data = await res.json();
+      document.getElementById("results").style.display = "grid";
+      document.getElementById("ppo_order").textContent = data.recommendations.ppo_units != null
+        ? data.recommendations.ppo_units.toFixed(1) + " units" : "N/A (train first)";
+      document.getElementById("ss_order").textContent = data.recommendations.ss_units.toFixed(1) + " units";
+      document.getElementById("inv_pos").textContent =
+        "Inventory position: " + data.state.inventory_position.toFixed(1) + " units | Max order: __MAX_ORDER__";
+    }
+
+    async function loadEvaluation() {
+      try {
+        const res = await fetch("/api/evaluation");
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById("gate-card").style.display = "block";
+        const el = document.getElementById("gate-message");
+        el.textContent = data.gate.message;
+        el.className = data.gate.passed ? "gate-pass" : "gate-fail";
+        document.getElementById("plots-card").style.display = "block";
+        document.getElementById("plot-cost").src = "/results/cost_boxplot.png?t=" + Date.now();
+        document.getElementById("plot-scatter").src = "/results/service_level_scatter.png?t=" + Date.now();
+        document.getElementById("plot-inv").src = "/results/inventory_tracking.png?t=" + Date.now();
+      } catch (e) {}
+    }
+    loadEvaluation();
+  </script>
+</body>
+</html>

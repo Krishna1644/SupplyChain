@@ -12,7 +12,7 @@ SELLING_PRICE = 20.0
 PROCUREMENT_COST = 10.0
 HOLDING_COST = 0.50
 BACKLOG_PENALTY = 10.0
-FIXED_ORDER_COST = 0.0
+FIXED_ORDER_COST = 10.0  # flat fee per review period with a non-zero order (K)
 MAX_ORDER_QTY = 500.0
 
 # Dynamics

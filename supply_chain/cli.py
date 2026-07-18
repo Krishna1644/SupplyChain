@@ -24,7 +24,11 @@ def cmd_tune(args: argparse.Namespace) -> None:
     print(f"Tuning (s, S) baseline for {phase.upper()}...")
     policy, stats = tune_ss_policy(phase=phase)
     print(f"Best policy: s={policy.s:.0f}, S={policy.S:.0f}")
-    print(f"Mean profit: ${stats.get('mean_profit', -stats['mean_cost']):,.2f}, fill rate: {stats['mean_fill_rate']:.1%}")
+    print(
+        f"Mean profit: ${stats.get('mean_profit', -stats['mean_cost']):,.2f}, "
+        f"fill rate: {stats['mean_fill_rate']:.1%}, "
+        f"mean orders/episode: {stats.get('mean_n_orders', 0):.1f}"
+    )
 
 
 def cmd_train(args: argparse.Namespace) -> None:
@@ -35,6 +39,7 @@ def cmd_train(args: argparse.Namespace) -> None:
         total_timesteps=args.timesteps,
         n_envs=args.n_envs,
         use_bc_warmstart=not args.no_bc,
+        bc_only=args.bc_only,
     )
 
 
@@ -47,6 +52,8 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     print(results["gate"]["message"])
     _, results_dir, _, _ = _paths(phase)
     print(f"Results saved to {results_dir}")
+    for path in results.get("plot_paths", []):
+        print(f"  plot: {path}")
 
 
 def cmd_recommend(args: argparse.Namespace) -> None:
@@ -79,6 +86,45 @@ def cmd_status(args: argparse.Namespace) -> None:
         print(f"Gate result:        {data['gate']['message']}")
 
 
+def cmd_network_bench(args: argparse.Namespace) -> None:
+    from supply_chain.network_bench import run_full_benchmark
+
+    print(
+        f"Running eggs network bench ({args.episodes} episodes x {args.days} days)..."
+    )
+    print("  Policies: rules agent vs tuned (s,S) | delivery in profit | no order limit")
+    result = run_full_benchmark(
+        n_episodes=args.episodes,
+        n_days=args.days,
+        seed=args.seed,
+    )
+    print(result["gate"]["message"])
+    ss = result["tuned_ss"]["params"]
+    print(
+        f"  Tuned (s,S): store ({ss['store_s']}, {ss['store_S']}), "
+        f"warehouse ({ss['warehouse_s']}, {ss['warehouse_S']})"
+    )
+    rules = result["summary"]["rules_agent"]
+    tuned = result["summary"]["tuned_ss"]
+    print(
+        f"  Rules    profit ${rules['profit']['mean']:,.0f}  "
+        f"fill {rules['fill_rate']['mean']:.1%}  "
+        f"delivery ${rules['delivery']['mean']:,.0f}  "
+        f"transfers {rules['n_transfers']['mean']:.1f}"
+    )
+    print(
+        f"  Tuned SS profit ${tuned['profit']['mean']:,.0f}  "
+        f"fill {tuned['fill_rate']['mean']:.1%}  "
+        f"delivery ${tuned['delivery']['mean']:,.0f}  "
+        f"transfers {tuned['n_transfers']['mean']:.1f}"
+    )
+    print(f"Results: {result['results_path']}")
+    if result.get("baseline_path"):
+        print(f"Baseline: {result['baseline_path']}")
+    for path in result.get("plot_paths", []):
+        print(f"  plot: {path}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="RL Supply Chain Optimizer")
     parser.add_argument(
@@ -96,6 +142,11 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--timesteps", type=int, default=None)
     p_train.add_argument("--n-envs", type=int, default=4)
     p_train.add_argument("--no-bc", action="store_true", help="Skip BC warm-start")
+    p_train.add_argument(
+        "--bc-only",
+        action="store_true",
+        help="BC warm-start only; skip PPO fine-tuning (recommended for G1)",
+    )
 
     p_hpo = sub.add_parser("hpo", help="Optuna HPO + full train (G1 only)")
     p_hpo.add_argument("--trials", type=int, default=30)
@@ -123,7 +174,15 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--period", type=int, default=0)
     p_rec.add_argument("--seed", type=int, default=42)
 
-    sub.add_parser("dashboard", help="Start web dashboard (see supply_chain.dashboard)")
+    sub.add_parser("dashboard", help="Start eggs network + planner dashboards")
+
+    p_net = sub.add_parser(
+        "network-bench",
+        help="Benchmark eggs network agent vs no-agent (includes delivery cost)",
+    )
+    p_net.add_argument("--episodes", type=int, default=100)
+    p_net.add_argument("--days", type=int, default=90)
+    p_net.add_argument("--seed", type=int, default=42)
 
     args = parser.parse_args(argv)
 
@@ -157,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
         from supply_chain.dashboard.app import run_dashboard
 
         run_dashboard()
+    elif args.command == "network-bench":
+        cmd_network_bench(args)
     return 0
 
 

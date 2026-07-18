@@ -36,6 +36,15 @@ class PPOHyperparams:
 
 DEFAULT_HYPERPARAMS = PPOHyperparams()
 
+# G1 fine-tuning defaults — conservative steps that preserve the BC warm start.
+G1_FINETUNE_HYPERPARAMS = PPOHyperparams(
+    learning_rate=1e-5,
+    n_epochs=4,
+    ent_coef=0.0,
+    clip_range=0.05,
+    norm_reward=False,  # keep PPO reward signal in dollars, not rolling normalized scale
+)
+
 
 class ProgressCallback(BaseCallback):
     def __init__(self, log_freq: int = 25_000):
@@ -76,9 +85,13 @@ def train(
     verbose: int = 1,
     bc_episodes: int = 300,
     bc_epochs: int = 15,
+    bc_only: bool = False,
 ) -> Path:
     phase = normalize_phase(phase)
-    hp = hyperparams or DEFAULT_HYPERPARAMS
+    if hyperparams is None:
+        hp = G1_FINETUNE_HYPERPARAMS if phase == "g1" else DEFAULT_HYPERPARAMS
+    else:
+        hp = hyperparams
     model_dir, default_model_path, default_stats_path, default_steps = _paths(phase)
     total_timesteps = total_timesteps or default_steps
     model_path = model_path or default_model_path
@@ -122,22 +135,39 @@ def train(
         tensorboard_log=None,
         verbose=verbose,
         seed=seed,
+        device="cpu" if phase == "g1" else "auto",
     )
 
     os.makedirs(log_dir, exist_ok=True)
     model.set_logger(configure(str(log_dir), ["stdout", "csv"]))
 
+    if bc_only and not use_bc_warmstart:
+        raise ValueError("bc_only requires use_bc_warmstart=True")
+
     print("=" * 60)
-    print(f"Training PPO [{phase.upper()}] — {total_timesteps:,} timesteps, {n_envs} envs")
+    if bc_only:
+        print(f"BC-only [{phase.upper()}] — skip PPO fine-tuning")
+    else:
+        print(f"Training PPO [{phase.upper()}] — {total_timesteps:,} timesteps, {n_envs} envs")
     print(f"  Obs: {vec_env.observation_space.shape}, Act: {vec_env.action_space.shape}")
     print(f"  norm_reward={hp.norm_reward}, ent_coef={hp.ent_coef}, lr={hp.learning_rate}")
     print("=" * 60)
 
     if use_bc_warmstart:
-        warmstart_ppo(model, phase=phase, n_episodes=bc_episodes, epochs=bc_epochs)
+        warmstart_ppo(
+            model,
+            vec_env=vec_env,
+            phase=phase,
+            n_episodes=bc_episodes,
+            epochs=bc_epochs,
+            seed=seed,
+        )
 
-    callback = ProgressCallback() if verbose else None
-    model.learn(total_timesteps=total_timesteps, callback=callback)
+    if not bc_only:
+        callback = ProgressCallback() if verbose else None
+        model.learn(total_timesteps=total_timesteps, callback=callback)
+    elif verbose:
+        print("Skipping model.learn() — using BC warm-start weights only.")
     model.save(str(model_path))
     with open(stats_path, "wb") as f:
         pickle.dump(vec_env, f)

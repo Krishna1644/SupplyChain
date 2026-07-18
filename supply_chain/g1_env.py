@@ -123,7 +123,8 @@ class StochasticInventoryEnv(gym.Env):
         procurement = cfg.PROCUREMENT_COST * executed
         holding = cfg.HOLDING_COST * self.on_hand
         penalty = cfg.BACKLOG_PENALTY * self.backlog
-        step_profit = revenue - procurement - holding - penalty
+        fixed_order = cfg.FIXED_ORDER_COST if executed > 0.0 else 0.0
+        step_profit = revenue - procurement - holding - penalty - fixed_order
         self.total_profit += step_profit
 
         self._orders.append(executed)
@@ -139,6 +140,7 @@ class StochasticInventoryEnv(gym.Env):
             "period": self.period,
             "step_profit": step_profit,
             "executed_order": executed,
+            "fixed_order_cost": fixed_order,
             "lead_time": lead_time,
             "total_profit": self.total_profit,
         }
@@ -150,6 +152,7 @@ class StochasticInventoryEnv(gym.Env):
         total_sold = float(np.sum(self._sales))
         fill_rate = total_sold / total_demand if total_demand > 0 else 1.0
         avg_inventory = float(np.mean(self._inventories)) if self._inventories else 0.0
+        n_orders = int(np.sum(np.asarray(self._orders, dtype=np.float64) > 0.0))
         return {
             "total_profit": float(self.total_profit),
             "total_cost": float(-self.total_profit),
@@ -158,4 +161,6 @@ class StochasticInventoryEnv(gym.Env):
             "fill_rate": fill_rate,
             "avg_inventory": avg_inventory,
             "total_backlog": float(self.backlog),
+            "n_orders": n_orders,
+            "mean_order_qty": float(np.mean([o for o in self._orders if o > 0.0])) if n_orders else 0.0,
         }

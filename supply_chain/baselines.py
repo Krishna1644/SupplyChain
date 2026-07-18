@@ -55,6 +55,20 @@ class SSPolicy:
             order = 0.0
         return np.array([order], dtype=np.float64)
 
+    def unit_action_g1(self, on_hand: float, pipeline, backlog: float) -> float:
+        """Normalized [0, 1] expert action from inventory state (SubprocVecEnv-safe)."""
+        in_transit = float(np.sum(pipeline))
+        inv_pos = float(on_hand) + in_transit - float(backlog)
+        if inv_pos < self.s:
+            order = min(max(0.0, self.S - inv_pos), self.max_order)
+        else:
+            order = 0.0
+        return float(order / self.max_order)
+
+    def unit_action_g0(self, env: CoreEnv, period: int) -> float:
+        """Normalized [0, 1] expert action for G0."""
+        return float(self.get_action_g0(env, period)[0] / self.max_order)
+
 
 def _model_dir(phase: Phase) -> Path:
     return g1_config.MODEL_DIR if phase == "g1" else G0_MODEL_DIR
@@ -76,6 +90,7 @@ def run_g0_episode(env: CoreEnv, policy: SSPolicy, seed: int) -> dict[str, float
         period += 1
     kpis = gim_compute_kpis(env)
     kpis["total_cost"] = -kpis["total_profit"]
+    kpis["n_orders"] = int(np.sum(env.R[: env.num_periods, :] > 0.0))
     return kpis
 
 
@@ -120,6 +135,7 @@ def tune_ss_policy(
             policy = SSPolicy(s=float(s), S=float(S), max_order=max_order)
             costs: list[float] = []
             fill_rates: list[float] = []
+            n_orders_list: list[int] = []
 
             for ep_seed in eval_seeds:
                 if phase == "g1":
@@ -134,6 +150,7 @@ def tune_ss_policy(
                     kpis = run_g0_episode(env, policy, seed=int(ep_seed))
                 costs.append(kpis["total_cost"])
                 fill_rates.append(kpis["fill_rate"])
+                n_orders_list.append(int(kpis.get("n_orders", 0)))
 
             mean_cost = float(np.mean(costs))
             mean_fill = float(np.mean(fill_rates))
@@ -148,6 +165,7 @@ def tune_ss_policy(
                     "mean_cost": mean_cost,
                     "std_cost": float(np.std(costs)),
                     "mean_fill_rate": mean_fill,
+                    "mean_n_orders": float(np.mean(n_orders_list)),
                     "n_tune_episodes": n_tune_episodes,
                     "phase": phase,
                 }
