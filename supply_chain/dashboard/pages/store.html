@@ -1,15 +1,15 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Store - Eggs Network</title>
+  <title>Store - Bread Network</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header>
     <div class="brand">
-      <h1>Eggs Network - Store</h1>
+      <h1>Bread Network - Store</h1>
       <p>Main Store - sell and request replenishment</p>
     </div>
     <nav>
@@ -25,7 +25,7 @@
     <section class="card">
       <h2>Inventory</h2>
       <div class="grid">
-        <div class="metric ok" id="metric-onhand"><div class="value" id="on-hand">-</div><div class="label">On hand (dozen)</div></div>
+        <div class="metric ok" id="metric-onhand"><div class="value" id="on-hand">-</div><div class="label">On hand (loaves)</div></div>
         <div class="metric"><div class="value" id="inbound">-</div><div class="label">Inbound transfer</div></div>
         <div class="metric"><div class="value" id="day">-</div><div class="label">Network day</div></div>
       </div>
@@ -42,14 +42,14 @@
     <section class="card">
       <h2>Record sale (manual)</h2>
       <div class="actions">
-        <div><label>Qty (dozen)</label><input id="sell-qty" type="number" min="1" value="5"></div>
+        <div><label>Qty (loaves)</label><input id="sell-qty" type="number" min="1" value="5"></div>
         <button type="button" id="btn-sell">Sell</button>
       </div>
     </section>
     <section class="card">
       <h2>Request transfer from warehouse</h2>
       <div class="actions">
-        <div><label>Qty (dozen)</label><input id="xfer-qty" type="number" min="1" value="20"></div>
+        <div><label>Qty (loaves)</label><input id="xfer-qty" type="number" min="1" value="20"></div>
         <button type="button" id="btn-xfer">Request transfer</button>
       </div>
     </section>
@@ -102,7 +102,7 @@
       document.getElementById("btn-sell").addEventListener("click", function () {
         var qty = Number(document.getElementById("sell-qty").value);
         api("/api/store/sell", { method: "POST", body: JSON.stringify({ qty: qty }) })
-          .then(function () { showFlash(flash, "Sold " + qty + " dozen", true); return refresh(); })
+          .then(function () { showFlash(flash, "Sold " + qty + " loaves", true); return refresh(); })
           .catch(function (e) { showFlash(flash, e.message, false); });
       });
       document.getElementById("btn-xfer").addEventListener("click", function () {

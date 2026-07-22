@@ -1,15 +1,15 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Warehouse - Eggs Network</title>
+  <title>Warehouse - Bread Network</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header>
     <div class="brand">
-      <h1>Eggs Network - Warehouse</h1>
+      <h1>Bread Network - Warehouse</h1>
       <p>Central Warehouse - fulfill transfers and order supplier</p>
     </div>
     <nav>
@@ -25,7 +25,7 @@
     <section class="card">
       <h2>Inventory</h2>
       <div class="grid">
-        <div class="metric ok" id="metric-onhand"><div class="value" id="on-hand">-</div><div class="label">On hand (dozen)</div></div>
+        <div class="metric ok" id="metric-onhand"><div class="value" id="on-hand">-</div><div class="label">On hand (loaves)</div></div>
         <div class="metric"><div class="value" id="inbound">-</div><div class="label">Inbound from supplier</div></div>
         <div class="metric"><div class="value" id="day">-</div><div class="label">Network day</div></div>
       </div>
@@ -44,7 +44,7 @@
     <section class="card">
       <h2>Order from supplier</h2>
       <div class="actions">
-        <div><label>Qty (dozen)</label><input id="po-qty" type="number" min="1" value="50"></div>
+        <div><label>Qty (loaves)</label><input id="po-qty" type="number" min="1" value="50"></div>
         <button type="button" id="btn-po">Place PO</button>
       </div>
       <p class="empty" id="cap-line" style="margin-top:0.75rem"></p>
@@ -130,7 +130,7 @@
       document.getElementById("btn-po").addEventListener("click", function () {
         var qty = Number(document.getElementById("po-qty").value);
         api("/api/warehouse/order-supplier", { method: "POST", body: JSON.stringify({ qty: qty }) })
-          .then(function () { showFlash(flash, "PO placed for " + qty + " dozen", true); return refresh(); })
+          .then(function () { showFlash(flash, "PO placed for " + qty + " loaves", true); return refresh(); })
           .catch(function (e) { showFlash(flash, e.message, false); });
       });
       document.getElementById("btn-advance").addEventListener("click", function () {

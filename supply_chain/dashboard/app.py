@@ -1,4 +1,4 @@
-"""Web dashboards: eggs tiny network + RL planner."""
+"""Web dashboards: bread tiny network + RL planner."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from supply_chain.config import LEAD_TIME, MAX_ORDER_QTY, RESULTS_DIR
 from supply_chain.network.models import NetworkError
 from supply_chain.network.service import NetworkService
 
-app = FastAPI(title="Eggs Supply Network", version="0.2.0")
+app = FastAPI(title="Bread Supply Network", version="0.2.0")
 
 DASHBOARD_DIR = Path(__file__).resolve().parent
 PAGES_DIR = DASHBOARD_DIR / "pages"
@@ -175,6 +175,6 @@ async def serve_plot(filename: str):
 
 
 def run_dashboard(host: str = "127.0.0.1", port: int = 8000) -> None:
-    print(f"Eggs network dashboard -> http://{host}:{port}")
+    print(f"Bread network dashboard -> http://{host}:{port}")
     print("  Master / Store / Warehouse / Suppliers / Planner")
     uvicorn.run(app, host=host, port=port)

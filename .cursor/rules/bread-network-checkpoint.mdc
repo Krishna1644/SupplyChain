@@ -1,0 +1,49 @@
+---
+description: Bread network checkpoint status, frozen (s,S) baseline, beat criteria, next steps
+alwaysApply: true
+---
+
+# SupplyChain — current checkpoint (read first)
+
+## Status: SUCCESS (locked)
+
+Bread tiny network is the active product track. Do **not** restart from G0/G1 RL unless the user asks.
+
+| Item | Value |
+|------|--------|
+| Product | Bread (loaves) |
+| Network | 1 store → 1 warehouse → 1 supplier |
+| Live policy | Tuned **(s,S)** from `config/network_ss_baseline.json` |
+| Store | s=25, S=35 |
+| Warehouse | s=25, S=45 |
+| Perishability | Age vectors, shelf life 7d, waste in profit |
+| Supplier order cap | None |
+| Bench bar | ~**$5,040** profit / 90-day episode, fill ~**95.2%** |
+
+## Beat the baseline
+
+Frozen opponent: `config/network_ss_baseline.json` (not re-tuned each run).
+
+```bash
+python -m supply_chain.cli network-bench
+python -m supply_chain.cli network-bench --retune
+python -m supply_chain.cli network-bench --retune --update-baseline  # only if PASS
+```
+
+PASS only if challenger has: (1) higher mean profit, (2) non-overlapping 95% profit CIs, (3) fill ≥ 95%.
+
+## Key commands / paths
+
+- Dashboard: `python -m supply_chain.cli dashboard` → http://127.0.0.1:8000
+- Network code: `supply_chain/network/`, `supply_chain/network_bench.py`
+- Dashboards: `supply_chain/dashboard/`
+- Full writeup: README “Checkpoint — Bread network”
+
+## Next steps (prefer in this order)
+
+1. **Multi-SKU** (or second store) on the same shared-state dashboards — primary product growth  
+2. **Master approve/override** for large POs — safer automation  
+3. Demand forecast (replace stationary Poisson)  
+4. RL / learned policy **only if** it beats frozen (s,S) on the bench above  
+
+Do **not** spend effort improving one-SKU RL vs no-agent. Do **not** overwrite `config/network_ss_baseline.json` unless bench PASS + user wants `--update-baseline`.

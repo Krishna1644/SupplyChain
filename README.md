@@ -1,38 +1,49 @@
 # RL Supply Chain Optimizer
 
-Deep reinforcement learning decision-support for stochastic inventory management, plus an **eggs tiny-network ops demo** with shared dashboards and a tuned **(s,S)** replenishment baseline.
+Deep reinforcement learning decision-support for stochastic inventory management, plus a **bread tiny-network ops demo** with shared dashboards and a tuned **(s,S)** replenishment baseline.
 
-## Checkpoint — Eggs network (2026-07-17)
+## Checkpoint — Bread network (SUCCESS — 2026-07-21)
 
-**Status:** checkpoint locked. Live default policy = **tuned (s,S)** from [`config/network_ss_baseline.json`](config/network_ss_baseline.json).
+**Status: SUCCESS / locked.** New chats should treat this as the current project state.
+
+Live default policy = **tuned (s,S)** from [`config/network_ss_baseline.json`](config/network_ss_baseline.json). Cursor rule: `.cursor/rules/bread-network-checkpoint.mdc` (always apply).
 
 | Item | Value |
 |------|--------|
-| Product | Eggs (dozen) |
+| Product | Bread (loaves) |
 | Network | 1 store → 1 warehouse → 1 supplier |
 | Demand | Poisson(mean=12)/day on Advance day |
-| Baseline | Store **(s=15, S=25)**, warehouse **(s=40, S=80)** |
+| Perishability | Age vectors, shelf life 7d, FIFO sell, waste in profit |
+| Baseline | Store **(s=25, S=35)**, warehouse **(s=25, S=45)** |
 | Order limit | **None** (supplier qty uncapped) |
-| Costs | Price $20, buy $10, hold $0.50/day, stockout $10, delivery WH→store $5+$0.25/doz, supplier→WH $15+$0.50/doz |
+| Costs | Price $20, buy $10, hold $0.50/day, stockout $10, waste $10/loaf, delivery WH→store $5+$0.25/loaf, supplier→WH $15+$0.50/loaf |
+| Bar to beat | ~**$5,040** profit/episode, fill ~**95.2%** (100×90, seed 42) |
 
-**Bench (100 episodes × 90 days):** tuned (s,S) profit ≈ **$8,437** vs hand rules ≈ **$6,293**; fill ≈ **99.7%**. Re-run:
+**Bench (100 episodes × 90 days):** retuned perishable (s,S) profit ≈ **$5,040** (fill ≈ **95.2%**) beat prior frozen params ≈ **$3,559**. Re-run:
 
 ```bash
+# Challenge the frozen baseline (default challenger = rules agent)
 python -m supply_chain.cli network-bench
+
+# Optional: retune a new (s,S) as challenger; only writes baseline if it beats
+python -m supply_chain.cli network-bench --retune
+python -m supply_chain.cli network-bench --retune --update-baseline
 ```
 
-Logging: dashboard event log + `[Agent]` / `[(s,S)]` actions; bench writes `results/network/benchmark.json` (gitignored) and refreshes `config/network_ss_baseline.json` (versioned).
+**Beat criteria:** challenger mean profit **higher** than frozen (s,S), **non-overlapping 95% profit CIs**, and fill **≥ 95%**. Opponent is always `config/network_ss_baseline.json` (not re-tuned each run).
+
+Logging: dashboard event log + `[Agent]` / `[(s,S)]` actions; bench writes `results/network/benchmark.json` (gitignored). Baseline JSON is versioned and only updates with `--retune --update-baseline` after a PASS.
 
 ### Future goals (logged)
 
-1. Human approve/override on Master for large POs  
-2. Cost-aware batching refinements if fixed delivery dominates  
-3. Multi-SKU / multi-store with shared warehouse constraints  
+1. **Next (preferred):** Multi-SKU or second store on the same dashboards  
+2. Master approve/override for large POs  
+3. Cost-aware batching refinements if fixed delivery dominates  
 4. Demand forecast (replace stationary Poisson)  
 5. RL / learned policy **only if** it beats this (s,S) on profit with non-overlapping CIs  
 6. Auth / roles for real multi-user ops  
 
-**Recommended next step after this checkpoint:** multi-SKU *or* Master approve/override — not more RL on one SKU until a new policy beats (s,S).
+**Do not** restart one-SKU RL vs no-agent. Grow the network or add human override first.
 
 ## Roadmap Gates (RL single-echelon)
 
@@ -54,7 +65,7 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows
 pip install -r requirements.txt torch
 
-# --- Eggs network (checkpoint) ---
+# --- Bread network (checkpoint) ---
 python -m supply_chain.cli dashboard          # http://127.0.0.1:8000
 python -m supply_chain.cli network-bench      # rules vs tuned (s,S)
 
@@ -70,7 +81,7 @@ python -m supply_chain.cli --phase g1 train --bc-only
 python -m supply_chain.cli --phase g1 evaluate
 ```
 
-## Tiny Network Demo (Eggs)
+## Tiny Network Demo (Bread)
 
 Shared live state so Master / Store / Warehouse / Suppliers stay on the same page.
 
@@ -103,7 +114,7 @@ State file: `data/network_state.json` (auto-created; gitignored). Prefer **Reset
 
 ```
 config/phase1_single_echelon.yaml   # G0 gym-invmgmt topology
-config/network_ss_baseline.json     # Eggs network tuned (s,S) baseline + future goals
+config/network_ss_baseline.json     # Bread network tuned (s,S) baseline + future goals
 supply_chain/
   network/                          # Tiny network state, agent, (s,S), baseline
   network_bench.py                  # Rules vs tuned (s,S) Monte Carlo bench

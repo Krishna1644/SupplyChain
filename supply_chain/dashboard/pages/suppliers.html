@@ -1,15 +1,15 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Suppliers - Eggs Network</title>
+  <title>Suppliers - Bread Network</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header>
     <div class="brand">
-      <h1>Eggs Network - Suppliers</h1>
+      <h1>Bread Network - Suppliers</h1>
       <p>Procurement - supplier card and purchase orders</p>
     </div>
     <nav>
@@ -28,13 +28,13 @@
         <div class="metric"><div class="value" id="sup-name" style="font-size:1.1rem">-</div><div class="label">Name</div></div>
         <div class="metric"><div class="value" id="lead">-</div><div class="label">Lead time (days)</div></div>
         <div class="metric"><div class="value" id="cap">-</div><div class="label">Capacity / day</div></div>
-        <div class="metric"><div class="value" id="product">Eggs</div><div class="label">Product</div></div>
+        <div class="metric"><div class="value" id="product">Bread</div><div class="label">Product</div></div>
       </div>
     </section>
     <section class="card">
       <h2>Place purchase order</h2>
       <div class="actions">
-        <div><label>Qty (dozen)</label><input id="po-qty" type="number" min="1" value="50"></div>
+        <div><label>Qty (loaves)</label><input id="po-qty" type="number" min="1" value="50"></div>
         <button type="button" id="btn-po">Place PO</button>
       </div>
     </section>
@@ -84,7 +84,7 @@
       document.getElementById("btn-po").addEventListener("click", function () {
         var qty = Number(document.getElementById("po-qty").value);
         api("/api/warehouse/order-supplier", { method: "POST", body: JSON.stringify({ qty: qty }) })
-          .then(function () { showFlash(flash, "PO placed for " + qty + " dozen", true); return refresh(); })
+          .then(function () { showFlash(flash, "PO placed for " + qty + " loaves", true); return refresh(); })
           .catch(function (e) { showFlash(flash, e.message, false); });
       });
 

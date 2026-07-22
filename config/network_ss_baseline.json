@@ -1,39 +1,44 @@
 {
   "policy": "tuned_ss",
-  "phase": "network_eggs",
-  "checkpoint": "2026-07-17-network-ss-baseline",
+  "phase": "network_bread",
+  "checkpoint": "2026-07-21-network-ss-baseline-SUCCESS",
   "params": {
-    "store_s": 15,
-    "store_S": 25,
-    "warehouse_s": 40,
-    "warehouse_S": 80
+    "store_s": 25,
+    "store_S": 35,
+    "warehouse_s": 25,
+    "warehouse_S": 45
   },
   "economics": {
     "unit_price": 20.0,
     "unit_procurement": 10.0,
-    "holding_per_dozen_day": 0.5,
+    "holding_per_unit_day": 0.5,
     "stockout_penalty": 10.0,
+    "waste_penalty": 10.0,
     "transfer_delivery_fixed": 5.0,
-    "transfer_delivery_per_dozen": 0.25,
+    "transfer_delivery_per_unit": 0.25,
     "po_delivery_fixed": 15.0,
-    "po_delivery_per_dozen": 0.5,
+    "po_delivery_per_unit": 0.5,
     "supplier_order_limit": null
   },
   "bench": {
     "n_episodes": 100,
     "n_days": 90,
     "seed": 42,
-    "rules_profit_mean": 6293.1,
-    "ss_profit_mean": 8437.0,
-    "ss_fill_rate_mean": 0.997,
-    "rules_fill_rate_mean": 1.0,
-    "note": "Tuned (s,S) beat hand-tuned rules agent on profit with delivery costs; no supplier order cap."
+    "ss_profit_mean": 5039.615,
+    "ss_fill_rate_mean": 0.9519970016490821,
+    "previous_baseline_profit_mean": 3558.6975,
+    "previous_baseline_params": {
+      "store_s": 15,
+      "store_S": 25,
+      "warehouse_s": 40,
+      "warehouse_S": 80
+    },
+    "gate": "NETWORK BENCH PASS: challenger BEATS frozen (s,S) baseline ($5,040 vs $3,559, +41.6%, non-overlapping 95% CIs). Fill 95.2%."
   },
   "future_goals": [
-    "Use tuned (s,S) as live dashboard default (done at this checkpoint).",
-    "Optional: human approve/override on Master before large POs.",
+    "NEXT: Multi-SKU or second store on the same shared-state dashboards.",
+    "Master approve/override before large POs.",
     "Cost-aware batching refinements (fewer shipments if fixed delivery dominates).",
-    "Multi-SKU / multi-store network with shared warehouse capacity.",
     "Demand forecast layer (replace stationary Poisson with learned/historical demand).",
     "RL or learned policy only if it beats this (s,S) baseline on profit with non-overlapping CIs.",
     "Auth / roles for real multi-user ops (store vs warehouse vs HQ)."

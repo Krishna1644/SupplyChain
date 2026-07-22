@@ -90,37 +90,47 @@ def cmd_network_bench(args: argparse.Namespace) -> None:
     from supply_chain.network_bench import run_full_benchmark
 
     print(
-        f"Running eggs network bench ({args.episodes} episodes x {args.days} days)..."
+        f"Running bread network bench ({args.episodes} episodes x {args.days} days)..."
     )
-    print("  Policies: rules agent vs tuned (s,S) | delivery in profit | no order limit")
+    print(
+        "  Opponent: frozen tuned (s,S) from config/network_ss_baseline.json | "
+        "delivery in profit | beat = higher profit + non-overlapping CIs + fill>=95%"
+    )
+    if args.retune:
+        print("  Challenger: retuned (s,S) grid search")
+    else:
+        print("  Challenger: hand rules agent")
     result = run_full_benchmark(
         n_episodes=args.episodes,
         n_days=args.days,
         seed=args.seed,
+        retune=args.retune,
+        update_baseline=args.update_baseline,
     )
     print(result["gate"]["message"])
-    ss = result["tuned_ss"]["params"]
+    bp = result["baseline"]["params"]
     print(
-        f"  Tuned (s,S): store ({ss['store_s']}, {ss['store_S']}), "
-        f"warehouse ({ss['warehouse_s']}, {ss['warehouse_S']})"
+        f"  Baseline (s,S): store ({bp['store_s']}, {bp['store_S']}), "
+        f"warehouse ({bp['warehouse_s']}, {bp['warehouse_S']})"
     )
-    rules = result["summary"]["rules_agent"]
-    tuned = result["summary"]["tuned_ss"]
+    base = result["summary"]["baseline_ss"]
+    chall_key = result["challenger"]
+    chall = result["summary"][chall_key]
     print(
-        f"  Rules    profit ${rules['profit']['mean']:,.0f}  "
-        f"fill {rules['fill_rate']['mean']:.1%}  "
-        f"delivery ${rules['delivery']['mean']:,.0f}  "
-        f"transfers {rules['n_transfers']['mean']:.1f}"
+        f"  Baseline profit ${base['profit']['mean']:,.0f}  "
+        f"fill {base['fill_rate']['mean']:.1%}  "
+        f"delivery ${base['delivery']['mean']:,.0f}  "
+        f"transfers {base['n_transfers']['mean']:.1f}"
     )
     print(
-        f"  Tuned SS profit ${tuned['profit']['mean']:,.0f}  "
-        f"fill {tuned['fill_rate']['mean']:.1%}  "
-        f"delivery ${tuned['delivery']['mean']:,.0f}  "
-        f"transfers {tuned['n_transfers']['mean']:.1f}"
+        f"  Challenger ({chall_key}) profit ${chall['profit']['mean']:,.0f}  "
+        f"fill {chall['fill_rate']['mean']:.1%}  "
+        f"delivery ${chall['delivery']['mean']:,.0f}  "
+        f"transfers {chall['n_transfers']['mean']:.1f}"
     )
     print(f"Results: {result['results_path']}")
-    if result.get("baseline_path"):
-        print(f"Baseline: {result['baseline_path']}")
+    if result.get("baseline_updated"):
+        print(f"Baseline UPDATED: {result['baseline_path']}")
     for path in result.get("plot_paths", []):
         print(f"  plot: {path}")
 
@@ -174,15 +184,25 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--period", type=int, default=0)
     p_rec.add_argument("--seed", type=int, default=42)
 
-    sub.add_parser("dashboard", help="Start eggs network + planner dashboards")
+    sub.add_parser("dashboard", help="Start bread network + planner dashboards")
 
     p_net = sub.add_parser(
         "network-bench",
-        help="Benchmark eggs network agent vs no-agent (includes delivery cost)",
+        help="Challenge frozen tuned (s,S) baseline (delivery costs; beat = profit+CIs+fill)",
     )
     p_net.add_argument("--episodes", type=int, default=100)
     p_net.add_argument("--days", type=int, default=90)
     p_net.add_argument("--seed", type=int, default=42)
+    p_net.add_argument(
+        "--retune",
+        action="store_true",
+        help="Grid-search a new (s,S) as challenger instead of the rules agent",
+    )
+    p_net.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="If --retune challenger beats frozen baseline, write new config/network_ss_baseline.json",
+    )
 
     args = parser.parse_args(argv)
 
