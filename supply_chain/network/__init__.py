@@ -1,4 +1,4 @@
-"""Tiny bread network: one store, one warehouse, one supplier."""
+"""Tiny bread network: two stores, one warehouse, one supplier."""
 
 from supply_chain.network.service import NetworkService
 

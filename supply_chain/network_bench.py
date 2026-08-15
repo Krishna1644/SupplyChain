@@ -116,10 +116,12 @@ def run_episode(
     mode: str = "ss",
     ss_params: dict[str, int] | None = None,
     enabled: bool = True,
+    demand_scenario: str | None = None,
 ) -> dict[str, float]:
     """
     mode: 'rules' | 'ss' | 'none'
     ss_params: store_s, store_S, warehouse_s, warehouse_S (required for fair ss runs)
+    demand_scenario: optional DemandScenarioEngine name (default: network seed scenario)
     """
     svc = NetworkService(in_memory=True)
     svc.quiet = True
@@ -132,6 +134,9 @@ def run_episode(
         state["agent"]["_baseline_applied"] = True
     state["events"] = []
     svc._save(state)
+    if demand_scenario:
+        # Dual-store network ignores global scenario override; stores use fixed profiles.
+        pass
     rng = np.random.default_rng(seed)
 
     i_start = system_inventory(svc._load())
@@ -171,18 +176,20 @@ def run_episode(
         day_waste = int(econ.get("waste_qty") or 0)
         cum_waste += day_waste
         waste_cost += float(econ.get("waste_cost") or (WASTE_PENALTY * day_waste))
+        store_oh = sum(
+            int(snap["locations"][sid]["on_hand"])
+            for sid in ("store_a", "store_b")
+            if sid in snap["locations"]
+        )
+        if not store_oh and "store" in snap["locations"]:
+            store_oh = int(snap["locations"]["store"]["on_hand"])
+        wh_oh = int(snap["locations"]["warehouse"]["on_hand"])
         holding += float(
             econ.get("holding")
             if econ.get("holding") is not None
-            else HOLDING_PER_UNIT_DAY
-            * (
-                int(snap["locations"]["store"]["on_hand"])
-                + int(snap["locations"]["warehouse"]["on_hand"])
-            )
+            else HOLDING_PER_UNIT_DAY * (store_oh + wh_oh)
         )
 
-        store_oh = int(snap["locations"]["store"]["on_hand"])
-        wh_oh = int(snap["locations"]["warehouse"]["on_hand"])
         store_inv_sum += store_oh
         wh_inv_sum += wh_oh
 

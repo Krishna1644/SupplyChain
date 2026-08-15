@@ -10,11 +10,12 @@
   <header>
     <div class="brand">
       <h1>Bread Network - Master</h1>
-      <p>HQ overview - one product - shared live state</p>
+      <p>HQ overview - 2 stores, shared warehouse - live state</p>
     </div>
     <nav>
       <a class="active" href="/">Master</a>
-      <a href="/store">Store</a>
+      <a href="/store/a">Store A</a>
+      <a href="/store/b">Store B</a>
       <a href="/warehouse">Warehouse</a>
       <a href="/suppliers">Suppliers</a>
       <a href="/planner">Planner</a>
@@ -37,7 +38,7 @@
       <p class="empty" id="agent-hint" style="margin-bottom:0.75rem"></p>
       <div class="grid">
         <div class="metric" id="metric-agent"><div class="value" id="agent-status">-</div><div class="label">Status</div></div>
-        <div class="metric"><div class="value" id="agent-store-tgt" style="font-size:1.1rem">-</div><div class="label">Store (s, S)</div></div>
+        <div class="metric"><div class="value" id="agent-store-tgt" style="font-size:1.1rem">-</div><div class="label">Each store (s, S)</div></div>
         <div class="metric"><div class="value" id="agent-wh-tgt" style="font-size:1.1rem">-</div><div class="label">Warehouse (s, S)</div></div>
       </div>
       <div class="actions">
@@ -49,18 +50,26 @@
       <ul class="events" id="agent-actions"></ul>
     </section>
     <section class="card">
-      <h2>Customer demand (store)</h2>
-      <p class="empty" id="demand-hint" style="margin-bottom:0.75rem"></p>
+      <h2>Customer demand (both stores)</h2>
+      <p class="empty" style="margin-bottom:0.75rem">
+        Store A = Favorita Quito shape; Store B = Santo Domingo shape. Shared warehouse. Unmet = lost sales.
+      </p>
       <div class="grid">
-        <div class="metric"><div class="value" id="d-mean">-</div><div class="label">Mean / day</div></div>
-        <div class="metric"><div class="value" id="d-demand">-</div><div class="label">Last demand</div></div>
-        <div class="metric ok"><div class="value" id="d-sold">-</div><div class="label">Last sold</div></div>
-        <div class="metric" id="metric-unmet"><div class="value" id="d-unmet">-</div><div class="label">Last unmet</div></div>
+        <div class="metric"><div class="value" id="d-agg">-</div><div class="label">Network demand</div></div>
+        <div class="metric ok"><div class="value" id="d-sold">-</div><div class="label">Network sold</div></div>
+        <div class="metric" id="metric-unmet"><div class="value" id="d-unmet">-</div><div class="label">Network unmet</div></div>
+        <div class="metric"><div class="value" id="d-a">-</div><div class="label">Store A last</div></div>
+        <div class="metric"><div class="value" id="d-b">-</div><div class="label">Store B last</div></div>
       </div>
-      <h3>Recent demand</h3>
+      <h3>Recent demand (Store A)</h3>
       <table>
-        <thead><tr><th>Day</th><th>Demand</th><th>Sold</th><th>Unmet</th><th>On hand after</th></tr></thead>
-        <tbody id="demand-body"></tbody>
+        <thead><tr><th>Day</th><th>Demand</th><th>Sold</th><th>Unmet</th><th>On hand</th></tr></thead>
+        <tbody id="demand-body-a"></tbody>
+      </table>
+      <h3>Recent demand (Store B)</h3>
+      <table>
+        <thead><tr><th>Day</th><th>Demand</th><th>Sold</th><th>Unmet</th><th>On hand</th></tr></thead>
+        <tbody id="demand-body-b"></tbody>
       </table>
     </section>
     <section class="card">
@@ -86,7 +95,8 @@
     (function () {
       var flash = document.getElementById("flash");
       if (!window.NetworkUI) {
-        showErr("network.js failed to load. Hard-refresh the page (Ctrl+F5).");
+        flash.className = "flash show error";
+        flash.textContent = "network.js failed to load. Hard-refresh (Ctrl+F5).";
         return;
       }
       var api = NetworkUI.api;
@@ -94,50 +104,54 @@
       var eventList = NetworkUI.eventList;
       var orderRows = NetworkUI.orderRows;
 
-      function showErr(msg) {
-        if (window.NetworkUI) NetworkUI.showFlash(flash, msg, false);
-        else { flash.className = "flash show error"; flash.textContent = msg; }
+      function histRows(hist) {
+        if (!hist || !hist.length) {
+          return '<tr><td colspan="5" class="empty">Advance a day to generate demand</td></tr>';
+        }
+        return hist.slice(0, 10).map(function (h) {
+          return "<tr><td>" + h.day + "</td><td>" + h.demand + "</td><td>" +
+            h.sold + "</td><td>" + h.unmet + "</td><td>" + h.on_hand_after + "</td></tr>";
+        }).join("");
       }
 
       async function refresh() {
         var data = await api("/api/network");
         document.getElementById("day-line").textContent =
-          "Day " + data.day + " | Product: " + data.product.name + " (" + data.product.unit + ")";
-        var store = data.locations.store;
+          "Day " + data.day + " | Product: " + data.product.name + " | 2 stores -> 1 warehouse";
+        var a = data.locations.store_a;
+        var b = data.locations.store_b;
         var wh = data.locations.warehouse;
         var sup = data.supplier;
         var dem = data.demand || {};
+        var demA = (dem.stores && dem.stores.store_a) || {};
+        var demB = (dem.stores && dem.stores.store_b) || {};
+        var inbound = data.inbound_store || {};
         document.getElementById("flow").innerHTML =
           '<div class="node"><strong>' + sup.name + "</strong><br>LT " +
-          sup.lead_time_days + "d | cap " +
-          (sup.capacity_per_day == null ? "unlimited" : (sup.capacity_per_day + "/day")) +
-          "</div>" +
+          sup.lead_time_days + "d | cap unlimited</div>" +
           '<span class="arrow">-- PO --&gt;</span>' +
           '<div class="node"><strong>' + wh.name + "</strong><br>" + wh.on_hand +
           " on hand<br>inbound " + data.inbound_warehouse + "</div>" +
-          '<span class="arrow">-- transfer --&gt;</span>' +
-          '<div class="node"><strong>' + store.name + "</strong><br>" + store.on_hand +
-          " on hand<br>inbound " + data.inbound_store + "</div>" +
-          '<span class="arrow">-- demand --&gt;</span>';
-        document.getElementById("demand-hint").textContent =
-          "Each Advance day draws Poisson(mean) customer demand at the store. Unmet = lost sales.";
-        document.getElementById("d-mean").textContent = dem.mean != null ? dem.mean : "-";
-        document.getElementById("d-demand").textContent = dem.last_demand != null ? dem.last_demand : "-";
+          '<span class="arrow">-- xfer --&gt;</span>' +
+          '<div class="node"><strong><a href="/store/a">' + a.name + "</a></strong><br>" + a.on_hand +
+          " on hand<br>inbound " + (inbound.store_a || 0) + "</div>" +
+          '<div class="node"><strong><a href="/store/b">' + b.name + "</a></strong><br>" + b.on_hand +
+          " on hand<br>inbound " + (inbound.store_b || 0) + "</div>";
+
+        document.getElementById("d-agg").textContent = dem.last_demand != null ? dem.last_demand : "-";
         document.getElementById("d-sold").textContent = dem.last_sold != null ? dem.last_sold : "-";
         document.getElementById("d-unmet").textContent = dem.last_unmet != null ? dem.last_unmet : "-";
         document.getElementById("metric-unmet").className =
           "metric " + (Number(dem.last_unmet) > 0 ? "alert" : "");
-        var hist = dem.history || [];
-        document.getElementById("demand-body").innerHTML = hist.length
-          ? hist.slice(0, 14).map(function (h) {
-              return "<tr><td>" + h.day + "</td><td>" + h.demand + "</td><td>" +
-                h.sold + "</td><td>" + h.unmet + "</td><td>" + h.on_hand_after + "</td></tr>";
-            }).join("")
-          : '<tr><td colspan="5" class="empty">Advance a day to generate demand</td></tr>';
+        document.getElementById("d-a").textContent = demA.last_demand != null ? demA.last_demand : "-";
+        document.getElementById("d-b").textContent = demB.last_demand != null ? demB.last_demand : "-";
+        document.getElementById("demand-body-a").innerHTML = histRows(demA.history);
+        document.getElementById("demand-body-b").innerHTML = histRows(demB.history);
+
         var ag = data.agent || {};
         var on = !!ag.enabled;
         document.getElementById("agent-hint").textContent =
-          "Default baseline: tuned (s,S). After each Advance day the policy transfers/POs automatically (no supplier order cap).";
+          "Tuned (s,S) per store + shared warehouse. Both stores pull from the same WH each Advance day.";
         document.getElementById("agent-status").textContent =
           (on ? "ON" : "OFF") + " / " + (ag.mode || "ss");
         document.getElementById("metric-agent").className = "metric " + (on ? "ok" : "alert");
@@ -166,7 +180,7 @@
           .catch(function (e) { showFlash(flash, e.message, false); });
       });
       document.getElementById("btn-reset").addEventListener("click", function () {
-        if (!window.confirm("Reset network to seed state?")) return;
+        if (!window.confirm("Reset network to dual-store seed state?")) return;
         api("/api/network/reset", { method: "POST", body: "{}" })
           .then(function () { showFlash(flash, "Demo reset", true); return refresh(); })
           .catch(function (e) { showFlash(flash, e.message, false); });

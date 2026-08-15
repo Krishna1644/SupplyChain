@@ -3,18 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Store - Bread Network</title>
+  <title>__STORE_LABEL__ - Bread Network</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header>
     <div class="brand">
-      <h1>Bread Network - Store</h1>
-      <p>Main Store - sell and request replenishment</p>
+      <h1>Bread Network - __STORE_LABEL__</h1>
+      <p>Sell and request replenishment from shared warehouse</p>
     </div>
     <nav>
       <a href="/">Master</a>
-      <a class="active" href="/store">Store</a>
+      <a id="nav-a" href="/store/a">Store A</a>
+      <a id="nav-b" href="/store/b">Store B</a>
       <a href="/warehouse">Warehouse</a>
       <a href="/suppliers">Suppliers</a>
       <a href="/planner">Planner</a>
@@ -32,7 +33,7 @@
     </section>
     <section class="card">
       <h2>Today's demand</h2>
-      <p class="empty" style="margin-bottom:0.75rem">Auto-generated each Advance day (Poisson). Manual sell still works below.</p>
+      <p class="empty" id="demand-hint" style="margin-bottom:0.75rem">Favorita-fitted demand for this store. Manual sell still works below.</p>
       <div class="grid">
         <div class="metric"><div class="value" id="d-demand">-</div><div class="label">Demand</div></div>
         <div class="metric ok"><div class="value" id="d-sold">-</div><div class="label">Sold</div></div>
@@ -68,6 +69,7 @@
   <script src="/static/network.js?v=2"></script>
   <script>
     (function () {
+      var STORE_ID = "__STORE_ID__";
       var flash = document.getElementById("flash");
       if (!window.NetworkUI) {
         flash.className = "flash show error";
@@ -79,42 +81,49 @@
       var orderRows = NetworkUI.orderRows;
       var eventList = NetworkUI.eventList;
 
+      document.getElementById(STORE_ID === "store_a" ? "nav-a" : "nav-b").className = "active";
+
       async function refresh() {
         var data = await api("/api/network");
-        var store = data.locations.store;
-        var dem = data.demand || {};
+        var store = data.locations[STORE_ID];
+        var dem = (data.demand && data.demand.stores && data.demand.stores[STORE_ID]) || {};
         document.getElementById("on-hand").textContent = store.on_hand;
-        document.getElementById("inbound").textContent = data.inbound_store;
+        var inbound = data.inbound_store || {};
+        document.getElementById("inbound").textContent = inbound[STORE_ID] != null ? inbound[STORE_ID] : 0;
         document.getElementById("day").textContent = data.day;
+        document.getElementById("demand-hint").textContent =
+          (dem.label || STORE_ID) + " — auto demand each Advance day. Unmet = lost sales.";
         document.getElementById("d-demand").textContent = dem.last_demand != null ? dem.last_demand : "-";
         document.getElementById("d-sold").textContent = dem.last_sold != null ? dem.last_sold : "-";
         document.getElementById("d-unmet").textContent = dem.last_unmet != null ? dem.last_unmet : "-";
         document.getElementById("metric-unmet").className =
           "metric " + (Number(dem.last_unmet) > 0 ? "alert" : "");
         var metric = document.getElementById("metric-onhand");
-        var thr = data.low_stock_threshold.store;
+        var thr = (data.low_stock_threshold || {})[STORE_ID] || 20;
         metric.className = "metric " + (store.on_hand <= thr ? "alert" : "ok");
-        var mine = data.orders.filter(function (o) { return o.type === "TRANSFER"; });
+        var mine = (data.orders || []).filter(function (o) {
+          return o.type === "TRANSFER" && o.destination === STORE_ID;
+        });
         document.getElementById("orders-body").innerHTML = orderRows(mine);
         document.getElementById("events").innerHTML = eventList(data.events);
       }
 
       document.getElementById("btn-sell").addEventListener("click", function () {
         var qty = Number(document.getElementById("sell-qty").value);
-        api("/api/store/sell", { method: "POST", body: JSON.stringify({ qty: qty }) })
-          .then(function () { showFlash(flash, "Sold " + qty + " loaves", true); return refresh(); })
+        api("/api/store/sell", {
+          method: "POST",
+          body: JSON.stringify({ qty: qty, store_id: STORE_ID }),
+        })
+          .then(function () { showFlash(flash, "Sale recorded", true); return refresh(); })
           .catch(function (e) { showFlash(flash, e.message, false); });
       });
       document.getElementById("btn-xfer").addEventListener("click", function () {
         var qty = Number(document.getElementById("xfer-qty").value);
-        api("/api/store/request-transfer", { method: "POST", body: JSON.stringify({ qty: qty }) })
-          .then(function (data) {
-            var last = (data.open_orders || []).find(function (o) {
-              return o.type === "TRANSFER" && o.status === "pending";
-            });
-            showFlash(flash, last ? "Requested " + last.id : "Transfer requested", true);
-            return refresh();
-          })
+        api("/api/store/request-transfer", {
+          method: "POST",
+          body: JSON.stringify({ qty: qty, store_id: STORE_ID }),
+        })
+          .then(function () { showFlash(flash, "Transfer requested", true); return refresh(); })
           .catch(function (e) { showFlash(flash, e.message, false); });
       });
 

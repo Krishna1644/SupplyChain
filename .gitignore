@@ -10,4 +10,14 @@ venv/
 
 data/
 !data/.gitkeep
+!data/real_stores/
+!data/real_stores/**
+
+# Large Favorita extract (re-download via scripts/import_real_store_demand.py)
+data/_favorita/
+data/favorita_probe.zip
+data/_probe_bakery.csv
+
+# User POS override (optional)
+config/bread_demand.json
 

@@ -11,8 +11,8 @@ Live default policy = **tuned (s,S)** from [`config/network_ss_baseline.json`](c
 | Item | Value |
 |------|--------|
 | Product | Bread (loaves) |
-| Network | 1 store → 1 warehouse → 1 supplier |
-| Demand | Poisson(mean=12)/day on Advance day |
+| Network | **2 stores** (A Quito, B Santo Domingo) → 1 warehouse → 1 supplier |
+| Demand | Per-store Favorita BREAD/BAKERY shapes (`store_a` / `store_b`), base≈12 each |
 | Perishability | Age vectors, shelf life 7d, FIFO sell, waste in profit |
 | Baseline | Store **(s=25, S=35)**, warehouse **(s=25, S=45)** |
 | Order limit | **None** (supplier qty uncapped) |
@@ -39,7 +39,7 @@ Logging: dashboard event log + `[Agent]` / `[(s,S)]` actions; bench writes `resu
 1. **Next (preferred):** Multi-SKU or second store on the same dashboards  
 2. Master approve/override for large POs  
 3. Cost-aware batching refinements if fixed delivery dominates  
-4. Demand forecast (replace stationary Poisson)  
+4. Fit additional store POS CSVs if you expand beyond Favorita A/B  
 5. RL / learned policy **only if** it beats this (s,S) on profit with non-overlapping CIs  
 6. Auth / roles for real multi-user ops  
 

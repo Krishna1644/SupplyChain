@@ -1,0 +1,38 @@
+{
+  "name": "store_b",
+  "dist": "poisson",
+  "base": 12.0,
+  "dow_multipliers": [
+    1.05,
+    0.9272,
+    0.9636,
+    0.8419,
+    0.9173,
+    1.0669,
+    1.2335
+  ],
+  "seasonal_amplitude": 0.0,
+  "seasonal_period": 365,
+  "monthly_steps": [
+    1.0334,
+    0.9652,
+    0.963,
+    0.9212,
+    1.042,
+    1.0101,
+    1.0463,
+    1.0642,
+    1.0002,
+    0.9538,
+    0.9863,
+    1.0042
+  ],
+  "promo_windows": [],
+  "surge_prob_per_day": 0.0,
+  "surge_min_mult": 3.0,
+  "surge_max_mult": 5.0,
+  "surge_duration_days": 3,
+  "negbin_r": 2.0,
+  "horizon_days": 365,
+  "description": "Favorita store 5 (Santo Domingo, type D) BREAD/BAKERY daily sales (public Kaggle store-sales dataset). Fitted from 1688 days (2013-01-01 to 2017-08-15); raw mean=380.8 scaled to base=12."
+}

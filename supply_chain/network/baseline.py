@@ -37,16 +37,20 @@ def save_ss_baseline(data: dict[str, Any], path: Path | None = None) -> Path:
 
 
 def apply_baseline_to_agent(agent: dict[str, Any], baseline: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Set agent to tuned (s,S) mode using versioned baseline params."""
+    """Set agent to tuned (s,S) mode using versioned baseline params.
+
+    Store (s,S) apply to each retail site. Warehouse (s,S) are doubled vs the
+    single-store frozen baseline so the shared WH can feed two stores.
+    """
     baseline = baseline or load_ss_baseline()
     params = baseline.get("params") or DEFAULT_PARAMS
     agent["enabled"] = True
     agent["mode"] = "ss"
     agent["store_s"] = int(params["store_s"])
     agent["store_S"] = int(params["store_S"])
-    agent["warehouse_s"] = int(params["warehouse_s"])
-    agent["warehouse_S"] = int(params["warehouse_S"])
-    # Keep rules targets aligned for UI display
+    # Shared WH serves both stores — scale single-store baseline WH bands.
+    agent["warehouse_s"] = int(params["warehouse_s"]) * 2
+    agent["warehouse_S"] = int(params["warehouse_S"]) * 2
     agent["store_target"] = int(params["store_S"])
-    agent["warehouse_target"] = int(params["warehouse_S"])
+    agent["warehouse_target"] = int(agent["warehouse_S"])
     return agent

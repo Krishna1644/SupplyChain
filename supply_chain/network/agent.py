@@ -1,4 +1,4 @@
-"""Replenishment policies for the bread tiny network (rules + tuned (s,S))."""
+"""Replenishment policies for the bread network (rules + tuned (s,S))."""
 
 from __future__ import annotations
 
@@ -8,12 +8,15 @@ from supply_chain.network.baseline import apply_baseline_to_agent
 from supply_chain.network.inventory import (
     age_total,
     fifo_take,
+    pipeline_key_for_store,
     pipeline_po_qty,
     pipeline_transfer_qty,
     sync_on_hand,
 )
 from supply_chain.network.models import (
+    STORE_IDS,
     STORE_LOW_STOCK,
+    STORE_META,
     TRANSFER_LEAD_TIME_DAYS,
     WAREHOUSE_LOW_STOCK,
     qty_label,
@@ -29,7 +32,7 @@ def ensure_agent(state: dict[str, Any]) -> dict[str, Any]:
         agent = {}
         state["agent"] = agent
     agent.setdefault("enabled", True)
-    agent.setdefault("mode", "ss")  # checkpoint default: tuned (s,S) baseline
+    agent.setdefault("mode", "ss")
     agent.setdefault("store_target", STORE_TARGET_DEFAULT)
     agent.setdefault("warehouse_target", WAREHOUSE_TARGET_DEFAULT)
     agent.setdefault("store_s", STORE_LOW_STOCK)
@@ -37,35 +40,42 @@ def ensure_agent(state: dict[str, Any]) -> dict[str, Any]:
     agent.setdefault("warehouse_s", WAREHOUSE_LOW_STOCK)
     agent.setdefault("warehouse_S", WAREHOUSE_TARGET_DEFAULT)
     agent.setdefault("last_actions", [])
-    # One-time apply of versioned baseline params when still on placeholder defaults
     if agent.get("mode") == "ss" and not agent.get("_baseline_applied"):
         apply_baseline_to_agent(agent)
         agent["_baseline_applied"] = True
     return agent
 
 
-def _pending_transfer_qty(state: dict[str, Any]) -> int:
+def _pending_transfer_qty(state: dict[str, Any], store_id: str | None = None) -> int:
     total = 0
     for order in state.get("orders", []):
-        if order.get("type") == "TRANSFER" and order.get("status") == "pending":
-            total += int(order["qty"])
+        if order.get("type") != "TRANSFER" or order.get("status") != "pending":
+            continue
+        if store_id is not None and order.get("destination") != store_id:
+            continue
+        total += int(order["qty"])
     return total
 
 
-def _pipeline_qty(state: dict[str, Any], order_type: str) -> int:
+def _pipeline_qty(state: dict[str, Any], order_type: str, store_id: str | None = None) -> int:
     if order_type == "TRANSFER":
-        return pipeline_transfer_qty(state) + _pending_transfer_qty(state)
+        return pipeline_transfer_qty(state, store_id) + _pending_transfer_qty(
+            state, store_id
+        )
     if order_type == "PO":
         return pipeline_po_qty(state)
     return 0
 
 
-def _enter_transfer_pipeline(state: dict[str, Any], age_dist: list[int]) -> None:
+def _enter_transfer_pipeline(
+    state: dict[str, Any], age_dist: list[int], store_id: str
+) -> None:
     from supply_chain.network.inventory import MAX_SHELF_LIFE, add_age_vectors, zeros_i
 
     lead = TRANSFER_LEAD_TIME_DAYS
     idx = max(0, lead - 1)
-    pipe = state["pipeline"]["to_store"]
+    key = pipeline_key_for_store(store_id)
+    pipe = state["pipeline"][key]
     while len(pipe) <= idx:
         pipe.append(zeros_i(MAX_SHELF_LIFE))
     pipe[idx] = add_age_vectors(pipe[idx], age_dist)
@@ -90,6 +100,9 @@ def _fulfill_pending(
         if order.get("type") != "TRANSFER" or order.get("status") != "pending":
             continue
         qty = int(order["qty"])
+        dest = str(order.get("destination") or "store_a")
+        if dest not in STORE_IDS:
+            dest = "store_a"
         warehouse = state["locations"]["warehouse"]
         new_age, taken, taken_dist = fifo_take(warehouse["age"], qty)
         if taken < qty:
@@ -100,13 +113,15 @@ def _fulfill_pending(
             continue
         warehouse["age"] = new_age
         sync_on_hand(warehouse)
-        _enter_transfer_pipeline(state, taken_dist)
+        _enter_transfer_pipeline(state, taken_dist, dest)
         order["status"] = "in_transit"
         order["eta_days"] = TRANSFER_LEAD_TIME_DAYS
         order["age_dist"] = taken_dist
+        order["destination"] = dest
         order["updated_day"] = state["day"]
+        name = STORE_META[dest]["name"]
         line = (
-            f"Fulfilled transfer {order['id']}: {qty_label(qty)} to store "
+            f"Fulfilled transfer {order['id']}: {qty_label(qty)} to {name} "
             f"(ETA {TRANSFER_LEAD_TIME_DAYS}d)"
         )
         actions.append(line)
@@ -116,6 +131,7 @@ def _fulfill_pending(
 def _ship_transfer(
     state: dict[str, Any],
     *,
+    store_id: str,
     qty: int,
     new_order: Callable[..., dict[str, Any]],
     event: Callable[[dict[str, Any], str], None],
@@ -130,19 +146,20 @@ def _ship_transfer(
     new_age, taken, taken_dist = fifo_take(warehouse["age"], qty)
     warehouse["age"] = new_age
     sync_on_hand(warehouse)
-    _enter_transfer_pipeline(state, taken_dist)
+    _enter_transfer_pipeline(state, taken_dist, store_id)
     order = new_order(
         state,
         order_type="TRANSFER",
         qty=taken,
         source="warehouse",
-        destination="store",
+        destination=store_id,
         status="in_transit",
         eta_days=TRANSFER_LEAD_TIME_DAYS,
         age_dist=taken_dist,
     )
     state["orders"].append(order)
-    line = f"Transfer {order['id']}: {qty_label(taken)} warehouse -> store ({reason})"
+    name = STORE_META[store_id]["name"]
+    line = f"Transfer {order['id']}: {qty_label(taken)} warehouse -> {name} ({reason})"
     actions.append(line)
     event(state, f"[{tag}] {line}.")
 
@@ -157,7 +174,6 @@ def _place_po(
     tag: str,
     reason: str,
 ) -> None:
-    """No supplier capacity / order-size limit — qty is whatever the policy asks."""
     if qty <= 0:
         return
     lead = int(state["supplier"]["lead_time_days"])
@@ -184,7 +200,6 @@ def run_replenish(
     event: Callable[[dict[str, Any], str], None],
     force: bool = False,
 ) -> list[str]:
-    """Dispatch to rules or (s,S) policy based on agent.mode."""
     agent = ensure_agent(state)
     if not force and not agent.get("enabled", True):
         agent["last_actions"] = []
@@ -202,7 +217,6 @@ def run_rules_replenish(
     event: Callable[[dict[str, Any], str], None],
     force: bool = False,
 ) -> list[str]:
-    """Fixed reorder threshold + order-up-to targets (hand-picked). No PO size cap."""
     agent = ensure_agent(state)
     if not force and not agent.get("enabled", True):
         agent["last_actions"] = []
@@ -210,33 +224,35 @@ def run_rules_replenish(
 
     actions: list[str] = []
     thresholds = state.get("low_stock_threshold") or {}
-    store_reorder = int(thresholds.get("store", STORE_LOW_STOCK))
+    store_reorder = int(thresholds.get("store_a", thresholds.get("store", STORE_LOW_STOCK)))
     wh_reorder = int(thresholds.get("warehouse", WAREHOUSE_LOW_STOCK))
     store_target = int(agent.get("store_target", STORE_TARGET_DEFAULT))
     wh_target = int(agent.get("warehouse_target", WAREHOUSE_TARGET_DEFAULT))
 
     _fulfill_pending(state, event=event, actions=actions, tag="Agent")
 
-    store = state["locations"]["store"]
     warehouse = state["locations"]["warehouse"]
-    store_pos = int(store["on_hand"]) + _pipeline_qty(state, "TRANSFER")
-    if store_pos <= store_reorder:
-        need = max(0, store_target - store_pos)
-        if need > 0 and age_total(warehouse["age"]) <= 0:
-            actions.append(
-                f"Store needs {qty_label(need)} but warehouse is empty "
-                f"(pos {store_pos}, on-hand {warehouse['on_hand']})"
-            )
-        elif need > 0:
-            _ship_transfer(
-                state,
-                qty=need,
-                new_order=new_order,
-                event=event,
-                actions=actions,
-                tag="Agent",
-                reason=f"pos {store_pos} <= {store_reorder}, target {store_target}",
-            )
+    for sid in STORE_IDS:
+        store = state["locations"][sid]
+        store_pos = int(store["on_hand"]) + _pipeline_qty(state, "TRANSFER", sid)
+        reorder = int(thresholds.get(sid, store_reorder))
+        if store_pos <= reorder:
+            need = max(0, store_target - store_pos)
+            if need > 0 and age_total(warehouse["age"]) <= 0:
+                actions.append(
+                    f"{STORE_META[sid]['name']} needs {qty_label(need)} but warehouse empty"
+                )
+            elif need > 0:
+                _ship_transfer(
+                    state,
+                    store_id=sid,
+                    qty=need,
+                    new_order=new_order,
+                    event=event,
+                    actions=actions,
+                    tag="Agent",
+                    reason=f"pos {store_pos} <= {reorder}, target {store_target}",
+                )
 
     wh_pos = int(warehouse["on_hand"]) + _pipeline_qty(state, "PO")
     if wh_pos <= wh_reorder:
@@ -268,12 +284,7 @@ def run_ss_replenish(
     event: Callable[[dict[str, Any], str], None],
     force: bool = False,
 ) -> list[str]:
-    """
-    Classic (s, S) at store and warehouse.
-    When position <= s, order up to S (qty = S - position).
-    No supplier order-size limit. Transfer still limited by warehouse on-hand.
-    Larger (S - s) => fewer, bigger shipments (batches fixed delivery fees).
-    """
+    """(s,S) at each store, then shared warehouse. Same (s,S) params for both stores."""
     agent = ensure_agent(state)
     if not force and not agent.get("enabled", True):
         agent["last_actions"] = []
@@ -291,20 +302,24 @@ def run_ss_replenish(
 
     _fulfill_pending(state, event=event, actions=actions, tag="(s,S)")
 
-    store = state["locations"]["store"]
     warehouse = state["locations"]["warehouse"]
-    store_pos = int(store["on_hand"]) + _pipeline_qty(state, "TRANSFER")
-    if store_pos <= store_s:
-        need = max(0, store_S - store_pos)
-        _ship_transfer(
-            state,
-            qty=need,
-            new_order=new_order,
-            event=event,
-            actions=actions,
-            tag="(s,S)",
-            reason=f"store pos {store_pos} <= s={store_s}, order-up-to S={store_S}",
-        )
+    for sid in STORE_IDS:
+        store = state["locations"][sid]
+        store_pos = int(store["on_hand"]) + _pipeline_qty(state, "TRANSFER", sid)
+        if store_pos <= store_s:
+            need = max(0, store_S - store_pos)
+            _ship_transfer(
+                state,
+                store_id=sid,
+                qty=need,
+                new_order=new_order,
+                event=event,
+                actions=actions,
+                tag="(s,S)",
+                reason=(
+                    f"{sid} pos {store_pos} <= s={store_s}, order-up-to S={store_S}"
+                ),
+            )
 
     wh_pos = int(warehouse["on_hand"]) + _pipeline_qty(state, "PO")
     if wh_pos <= wh_s:

@@ -96,9 +96,27 @@ def sync_on_hand(loc: dict[str, Any]) -> int:
     return total
 
 
-def pipeline_transfer_qty(state: dict[str, Any]) -> int:
-    pipe = state.get("pipeline", {}).get("to_store") or []
-    return int(sum(age_total(batch) for batch in pipe))
+def pipeline_key_for_store(store_id: str) -> str:
+    return f"to_{store_id}"
+
+
+def pipeline_transfer_qty(state: dict[str, Any], store_id: str | None = None) -> int:
+    """Transfer pipeline units. If store_id is None, sum all store pipes."""
+    from supply_chain.network.models import STORE_IDS
+
+    pipe = state.get("pipeline") or {}
+    if store_id is not None:
+        batches = pipe.get(pipeline_key_for_store(store_id)) or []
+        return int(sum(age_total(batch) for batch in batches))
+    total = 0
+    for sid in STORE_IDS:
+        batches = pipe.get(pipeline_key_for_store(sid)) or []
+        total += int(sum(age_total(batch) for batch in batches))
+    # Legacy single-store pipe
+    legacy = pipe.get("to_store") or []
+    if legacy and not any(pipe.get(pipeline_key_for_store(s)) for s in STORE_IDS):
+        total += int(sum(age_total(batch) for batch in legacy))
+    return total
 
 
 def pipeline_po_qty(state: dict[str, Any]) -> int:
@@ -107,30 +125,53 @@ def pipeline_po_qty(state: dict[str, Any]) -> int:
 
 
 def system_inventory(state: dict[str, Any]) -> int:
-    """All units inside the system boundary (locations + both pipelines)."""
-    store = age_total(state["locations"]["store"].get("age") or [])
-    wh = age_total(state["locations"]["warehouse"].get("age") or [])
-    return store + wh + pipeline_transfer_qty(state) + pipeline_po_qty(state)
+    """All units inside the system boundary (locations + all pipelines)."""
+    from supply_chain.network.models import STORE_IDS
+
+    total = 0
+    locs = state.get("locations") or {}
+    for sid in STORE_IDS:
+        loc = locs.get(sid)
+        if isinstance(loc, dict):
+            total += age_total(loc.get("age") or [])
+    # Legacy single store
+    if "store" in locs and "store_a" not in locs:
+        total += age_total(locs["store"].get("age") or [])
+    wh = locs.get("warehouse") or {}
+    total += age_total(wh.get("age") or [])
+    return total + pipeline_transfer_qty(state) + pipeline_po_qty(state)
 
 
 def observation_vector(state: dict[str, Any]) -> list[int]:
-    """Fixed-length RL observation: store age | wh age | flat to_store | to_warehouse."""
-    store = [int(x) for x in state["locations"]["store"]["age"]]
-    wh = [int(x) for x in state["locations"]["warehouse"]["age"]]
-    flat_xfer: list[int] = []
-    for batch in state["pipeline"]["to_store"]:
-        flat_xfer.extend(int(x) for x in batch)
-    po = [int(x) for x in state["pipeline"]["to_warehouse"]]
-    return store + wh + flat_xfer + po
+    """RL observation: store_a age | store_b age | wh age | both xfer pipes | PO."""
+    from supply_chain.network.models import STORE_IDS
+
+    out: list[int] = []
+    for sid in STORE_IDS:
+        out.extend(int(x) for x in state["locations"][sid]["age"])
+    out.extend(int(x) for x in state["locations"]["warehouse"]["age"])
+    for sid in STORE_IDS:
+        for batch in state["pipeline"][pipeline_key_for_store(sid)]:
+            out.extend(int(x) for x in batch)
+    out.extend(int(x) for x in state["pipeline"]["to_warehouse"])
+    return out
 
 
 def ensure_perishable_state(state: dict[str, Any]) -> dict[str, Any]:
-    """Migrate legacy scalar on_hand state into age vectors + pipelines."""
+    """Migrate legacy single-store state into dual-store age vectors + pipelines."""
     from supply_chain.network.models import (
+        DEMAND_MEAN,
+        DEMAND_NETWORK_LABELS,
+        DEMAND_SEED,
         PRODUCT_ID,
         PRODUCT_NAME,
         PRODUCT_UNIT,
         PRODUCT_UNIT_PLURAL,
+        STORE_IDS,
+        STORE_LOW_STOCK,
+        STORE_META,
+        WAREHOUSE_LOW_STOCK,
+        _empty_store_demand,
     )
 
     product = state.get("product")
@@ -150,7 +191,30 @@ def ensure_perishable_state(state: dict[str, Any]) -> dict[str, Any]:
     lead_po = int(state.get("supplier", {}).get("lead_time_days", MAX_PO_LEAD))
     lead_po = max(lead_po, MAX_PO_LEAD)
 
-    for loc_id, loc in state["locations"].items():
+    locs = state.get("locations")
+    if not isinstance(locs, dict):
+        locs = {}
+        state["locations"] = locs
+
+    # Migrate legacy "store" -> store_a
+    if "store" in locs and "store_a" not in locs:
+        legacy = locs.pop("store")
+        legacy["id"] = "store_a"
+        legacy["name"] = STORE_META["store_a"]["name"]
+        locs["store_a"] = legacy
+
+    for sid in STORE_IDS:
+        loc = locs.get(sid)
+        if not isinstance(loc, dict):
+            loc = {
+                "id": sid,
+                "name": STORE_META[sid]["name"],
+                "age": fresh_age(40),
+                "on_hand": 40,
+            }
+            locs[sid] = loc
+        loc["id"] = sid
+        loc["name"] = STORE_META[sid]["name"]
         age = loc.get("age")
         if not isinstance(age, list) or len(age) != MAX_SHELF_LIFE:
             qty = int(loc.get("on_hand", 0))
@@ -159,28 +223,96 @@ def ensure_perishable_state(state: dict[str, Any]) -> dict[str, Any]:
             loc["age"] = [int(x) for x in age]
         sync_on_hand(loc)
 
+    wh = locs.get("warehouse")
+    if not isinstance(wh, dict):
+        wh = {"id": "warehouse", "name": "Central Warehouse", "age": fresh_age(300), "on_hand": 300}
+        locs["warehouse"] = wh
+    age = wh.get("age")
+    if not isinstance(age, list) or len(age) != MAX_SHELF_LIFE:
+        wh["age"] = fresh_age(int(wh.get("on_hand", 0)))
+    else:
+        wh["age"] = [int(x) for x in age]
+    sync_on_hand(wh)
+
     pipe = state.get("pipeline")
     if not isinstance(pipe, dict):
         pipe = {}
         state["pipeline"] = pipe
 
-    to_store = pipe.get("to_store")
-    if (
-        not isinstance(to_store, list)
-        or len(to_store) != MAX_TRANSFER_LEAD
-        or any(not isinstance(b, list) or len(b) != MAX_SHELF_LIFE for b in to_store)
-    ):
-        pipe["to_store"] = empty_transfer_pipeline()
-    else:
-        pipe["to_store"] = [[int(x) for x in batch] for batch in to_store]
+    # Migrate legacy to_store -> to_store_a
+    if "to_store" in pipe and "to_store_a" not in pipe:
+        pipe["to_store_a"] = pipe.pop("to_store")
+
+    for sid in STORE_IDS:
+        key = pipeline_key_for_store(sid)
+        to_store = pipe.get(key)
+        if (
+            not isinstance(to_store, list)
+            or len(to_store) != MAX_TRANSFER_LEAD
+            or any(not isinstance(b, list) or len(b) != MAX_SHELF_LIFE for b in to_store)
+        ):
+            pipe[key] = empty_transfer_pipeline()
+        else:
+            pipe[key] = [[int(x) for x in batch] for batch in to_store]
 
     to_wh = pipe.get("to_warehouse")
     if not isinstance(to_wh, list) or len(to_wh) != lead_po:
-        # Preserve quantities if length differs by rebuilding empty then
-        # leaving reconstruction to callers; default empty fixed length.
         pipe["to_warehouse"] = zeros_i(lead_po)
     else:
         pipe["to_warehouse"] = [int(x) for x in to_wh]
+
+    # Demand: nested per-store
+    demand = state.get("demand")
+    if not isinstance(demand, dict):
+        demand = {}
+        state["demand"] = demand
+    stores_dem = demand.get("stores")
+    if not isinstance(stores_dem, dict):
+        stores_dem = {}
+        # Lift legacy flat demand onto store_a
+        legacy_flat = {
+            k: demand[k]
+            for k in (
+                "scenario",
+                "seed",
+                "mean",
+                "last_lambda",
+                "last_demand",
+                "last_sold",
+                "last_unmet",
+                "history",
+            )
+            if k in demand
+        }
+        demand["stores"] = stores_dem
+        if legacy_flat:
+            stores_dem["store_a"] = {**_empty_store_demand("store_a"), **legacy_flat}
+            stores_dem["store_a"]["scenario"] = "store_a"
+    for sid in STORE_IDS:
+        if sid not in stores_dem or not isinstance(stores_dem[sid], dict):
+            stores_dem[sid] = _empty_store_demand(sid)
+        else:
+            base = _empty_store_demand(sid)
+            base.update(stores_dem[sid])
+            base["scenario"] = STORE_META[sid]["scenario"]
+            base["label"] = DEMAND_NETWORK_LABELS[sid]
+            base.setdefault("mean", DEMAND_MEAN)
+            base.setdefault("seed", DEMAND_SEED)
+            stores_dem[sid] = base
+    demand["stores"] = stores_dem
+    demand.setdefault("last_demand", 0)
+    demand.setdefault("last_sold", 0)
+    demand.setdefault("last_unmet", 0)
+
+    thresholds = state.get("low_stock_threshold")
+    if not isinstance(thresholds, dict):
+        thresholds = {}
+        state["low_stock_threshold"] = thresholds
+    if "store" in thresholds and "store_a" not in thresholds:
+        thresholds["store_a"] = thresholds.pop("store")
+    for sid in STORE_IDS:
+        thresholds.setdefault(sid, STORE_LOW_STOCK)
+    thresholds.setdefault("warehouse", WAREHOUSE_LOW_STOCK)
 
     econ = state.get("economics_day")
     if not isinstance(econ, dict):

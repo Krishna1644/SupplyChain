@@ -1,0 +1,38 @@
+{
+  "name": "store_a",
+  "dist": "poisson",
+  "base": 12.0,
+  "dow_multipliers": [
+    0.9056,
+    0.7919,
+    0.926,
+    0.7305,
+    0.9198,
+    1.2901,
+    1.4368
+  ],
+  "seasonal_amplitude": 0.0,
+  "seasonal_period": 365,
+  "monthly_steps": [
+    0.976,
+    0.9411,
+    1.0282,
+    0.998,
+    1.0212,
+    1.0013,
+    0.9739,
+    0.9792,
+    1.0717,
+    1.0358,
+    1.0557,
+    0.9329
+  ],
+  "promo_windows": [],
+  "surge_prob_per_day": 0.0,
+  "surge_min_mult": 3.0,
+  "surge_max_mult": 5.0,
+  "surge_duration_days": 3,
+  "negbin_r": 2.0,
+  "horizon_days": 365,
+  "description": "Favorita store 44 (Quito, type A) BREAD/BAKERY daily sales (public Kaggle store-sales dataset). Fitted from 1688 days (2013-01-01 to 2017-08-15); raw mean=1382.1 scaled to base=12."
+}

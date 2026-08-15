@@ -28,6 +28,7 @@ _network = NetworkService()
 
 class QtyBody(BaseModel):
     qty: int = Field(..., gt=0)
+    store_id: str = "store_a"
 
 
 class OrderIdBody(BaseModel):
@@ -62,8 +63,26 @@ async def master_page():
 
 
 @app.get("/store", response_class=HTMLResponse)
-async def store_page():
-    return _page("store.html")
+async def store_page_redirect():
+    from fastapi.responses import RedirectResponse
+
+    return RedirectResponse(url="/store/a", status_code=302)
+
+
+@app.get("/store/{store_key}", response_class=HTMLResponse)
+async def store_page(store_key: str):
+    key = store_key.strip().lower()
+    if key in ("a", "store_a"):
+        sid = "store_a"
+    elif key in ("b", "store_b"):
+        sid = "store_b"
+    else:
+        raise HTTPException(status_code=404, detail="Unknown store")
+    html = (PAGES_DIR / "store.html").read_text(encoding="utf-8-sig")
+    html = html.replace("__STORE_ID__", sid)
+    label = "Store A (Quito)" if sid == "store_a" else "Store B (Santo Domingo)"
+    html = html.replace("__STORE_LABEL__", label)
+    return HTMLResponse(html)
 
 
 @app.get("/warehouse", response_class=HTMLResponse)
@@ -108,12 +127,14 @@ async def api_agent_run():
 
 @app.post("/api/store/sell")
 async def api_store_sell(body: QtyBody):
-    return _network_call(lambda: _network.sell(body.qty))
+    return _network_call(lambda: _network.sell(body.qty, store_id=body.store_id))
 
 
 @app.post("/api/store/request-transfer")
 async def api_request_transfer(body: QtyBody):
-    return _network_call(lambda: _network.request_transfer(body.qty))
+    return _network_call(
+        lambda: _network.request_transfer(body.qty, store_id=body.store_id)
+    )
 
 
 @app.post("/api/warehouse/fulfill-transfer")
@@ -176,5 +197,5 @@ async def serve_plot(filename: str):
 
 def run_dashboard(host: str = "127.0.0.1", port: int = 8000) -> None:
     print(f"Bread network dashboard -> http://{host}:{port}")
-    print("  Master / Store / Warehouse / Suppliers / Planner")
+    print("  Master / Store A / Store B / Warehouse / Suppliers / Planner")
     uvicorn.run(app, host=host, port=port)
